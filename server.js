@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v38-20261005-lazy-progress-schema-cleanup";
+const SERVER_BUILD_ID = "shared-game-flow-v39-animal-value";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -2106,6 +2106,16 @@ const GAME_DEFINITIONS = Object.freeze({
     }),
     infiniteDifficultyForStage: () => "Standard",
   }),
+  animal_value: Object.freeze({
+    key: "animal_value",
+    displayName: "HAYVANLARIN DEĞERİNİ BUL",
+    roundDurationMs: 300_000,
+    hundredStageDurationMs: 90_000,
+    botFirstFiveTimingSeconds: Object.freeze([240, 300]),
+    botUnder1000TimingSeconds: Object.freeze([200, 300]),
+    botScoreTimingSeconds: Object.freeze({ million: [4, 40], hundredThousand: [6, 50], tenThousand: [12, 120], thousand: [20, 180] }),
+    infiniteDifficultyForStage: () => "Standard",
+  }),
   wrong_numbers: Object.freeze({
     key: "wrong_numbers",
     displayName: "YANLIŞ SAYILARI BUL",
@@ -3387,8 +3397,8 @@ function generateSecurePuzzle(difficultyValue) {
 
   return { difficulty, target: 20, numbers: shuffled([2, 4, 5]) };
 }
-function challengeRewards(mode, stage) {
-  const safeStage = Math.max(1, Math.min(Number(stage || 1), 1000));
+function challengeRewards(mode, stage, gameKey) {
+  const safeStage = Math.max(1, Math.min(Number(stage || 1), gameKey === "animal_value" ? 2_000_000_000 : 1000));
   if (mode === "infinite") {
     // 729 ve Rakam Avı aşağıdaki oyun-özel dallarda ele alınır.
     // Diğer oyunlarda sonsuz puan artık ulaşılan en yüksek aşamadır; XP ise
@@ -4858,7 +4868,7 @@ async function recordTwoPlayerFinishTime(playerId, elapsedMs, roundCountValue = 
 
 async function incrementAdaptiveBotTimingGameInTransaction(client, playerId, gameKey) {
   const base = normalizeBaseGameKey(gameKey);
-  if (base !== "merge_5120" && base !== "digit_hunt") return;
+  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value") return;
   await ensurePlayerGameProgress(client, playerId, base);
   await client.query(
     `UPDATE player_game_progress
@@ -4872,7 +4882,7 @@ async function incrementAdaptiveBotTimingGameInTransaction(client, playerId, gam
 async function incrementAdaptiveBotTimingGame(playerId, gameKey) {
   if (!pool || !playerId) return;
   const base = normalizeBaseGameKey(gameKey);
-  if (base !== "merge_5120" && base !== "digit_hunt") return;
+  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value") return;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -4977,7 +4987,8 @@ function createTwoPlayerBotFinishMs(finishProfile = {}, gameKey = "target_number
 
   // Mevcut oyun-bazlı finishCount yalnız ilk 5 kalibrasyon karşılaşmasını saymak için kullanılır.
   // Oyuncunun averageFinishMs değeri hiçbir koşulda bot süresine etki etmez.
-  if (profile.finishCount < BOT_SCORE_TIMING_REQUIRED_FINISHES) {
+  const calibrationCount = config.key === "animal_value" ? profile.botGameCount : profile.finishCount;
+  if (calibrationCount < BOT_SCORE_TIMING_REQUIRED_FINISHES) {
     const configuredFirstFive = config?.botFirstFiveTimingSeconds;
     if (Array.isArray(configuredFirstFive) && configuredFirstFive.length >= 2) {
       return secureBotFinishMsFromSecondRange(configuredFirstFive, absoluteMaxMs);
@@ -8809,6 +8820,74 @@ function validateInfiniteWrongNumbersAnswer(puzzle, answer = {}) {
   return grid.length === cfg.count && grid.every((value, index) => Number.isInteger(value) && value === values[index]);
 }
 
+// Animal value: stage, symbol IDs, then n rows of n coefficients + total. No answer is sent.
+const ANIMAL_VALUE_SYMBOL_COUNT = 119;
+const ANIMAL_VALUE_SYMBOL_GROUPS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 41, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 13, 13, 90, 91, 13, 14, 3, 15, 16, 17, 17, 10, 10, 10, 10, 38, 24, 41, 41, 41, 16, 109, 18, 13, 14, 113, 114, 115, 116, 117, 118]);
+function animalValueConfig(stage) {
+  const range = (max) => Array.from({length:max}, (_, i) => i + 1);
+  if (stage >= 1 && stage <= 20) return {n:2, max:5, values:range(9)};
+  if (stage === 0 || stage <= 40) return {n:3, max:5, values:[...range(9),10,20,30,40]};
+  if (stage <= 60) return {n:3, max:7, values:[...range(9),10,20,30,40,50,60,70,80]};
+  if (stage <= 80) return {n:3, max:10, values:range(50)};
+  if (stage <= 100) return {n:3, max:15, values:range(70)};
+  if (stage <= 120) return {n:3, max:20, values:range(100)};
+  return {n:3, max:40, values:range(150)};
+}
+function generateAnimalValuePuzzle(stage = 0) {
+  const cfg = animalValueConfig(stage);
+  const n = cfg.n;
+  const ids = [];
+  const usedGroups = new Set();
+  for (const id of shuffled(Array.from({length:ANIMAL_VALUE_SYMBOL_COUNT}, (_, i) => i))) {
+    if (usedGroups.has(ANIMAL_VALUE_SYMBOL_GROUPS[id])) continue;
+    ids.push(id);
+    usedGroups.add(ANIMAL_VALUE_SYMBOL_GROUPS[id]);
+    if (ids.length === n) break;
+  }
+  const values = Array.from({length:n}, () => cfg.values[secureRandomInt(0,cfg.values.length)]);
+  const base = Array.from({length:n}, () => secureRandomInt(1,cfg.max+1));
+  // n-1 distinct single-coordinate differences + a nonzero remaining coefficient => full rank.
+  const changed = shuffled(Array.from({length:n}, (_, i) => i)).slice(0,n-1);
+  const rows = [base, ...changed.map(col => {
+    const row = base.slice();
+    const alternatives = Array.from({length:cfg.max}, (_,i)=>i+1).filter(x=>x!==base[col]);
+    row[col] = alternatives[secureRandomInt(0, alternatives.length)];
+    return row;
+  })];
+  const equations = shuffled(rows).flatMap(row => [...row, row.reduce((sum, x, i)=>sum+x*values[i],0)]);
+  return {gameKey:"animal_value", difficulty:"Standard", target:n, numbers:[stage,...ids,...equations], initialGrid:[], ...(stage>0?{infiniteStage:stage}:{})};
+}
+function animalValueDet(m) {
+  if (m.length===2) return m[0][0]*m[1][1]-m[0][1]*m[1][0];
+  return m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1])-m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0])+m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]);
+}
+function validateAnimalValueAnswer(puzzle, answer = {}) {
+  const numbers = puzzle?.numbers;
+  if (!Array.isArray(numbers) || !numbers.every(Number.isSafeInteger) || numbers[0]<0) return false;
+  const stage = numbers[0];
+  if (stage !== Number(puzzle.infiniteStage || 0)) return false;
+  const cfg = animalValueConfig(stage), n=cfg.n;
+  if (puzzle.target!==n || numbers.length!==1+n+n*(n+1)) return false;
+  const ids=numbers.slice(1,1+n);
+  if (new Set(ids).size!==n || ids.some(id=>id<0 || id>=ANIMAL_VALUE_SYMBOL_COUNT)) return false;
+  if (new Set(ids.map(id=>ANIMAL_VALUE_SYMBOL_GROUPS[id])).size!==n) return false;
+  const grid=answer.grid;
+  if (!Array.isArray(grid) || grid.length!==n || !grid.every(v=>Number.isSafeInteger(v) && cfg.values.includes(v))) return false;
+  const matrix=[];
+  for(let i=0;i<n;i++) {
+    const row=numbers.slice(1+n+i*(n+1),1+n+(i+1)*(n+1));
+    const coefficients=row.slice(0,n);
+    if (coefficients.some(x=>x<1||x>cfg.max) || coefficients.reduce((sum,x,j)=>sum+x*grid[j],0)!==row[n]) return false;
+    matrix.push(coefficients);
+  }
+  const singleChanges = new Set();
+  for(let a=0;a<n;a++) for(let b=a+1;b<n;b++) {
+    const diff=matrix[a].map((v,i)=>v===matrix[b][i]?-1:i).filter(i=>i>=0);
+    if(diff.length===1) singleChanges.add(diff[0]);
+  }
+  return singleChanges.size>=n-1 && animalValueDet(matrix)!==0;
+}
+
 function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
   const stage = Math.max(1, Math.floor(Number(stageValue || 1)));
   switch (normalizeBaseGameKey(gameKey)) {
@@ -8820,6 +8899,7 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
     case "sort_order": return generateInfiniteSortOrderPuzzle(stage);
     case "dual_pyramid": return generateInfiniteDualPyramidPuzzle(stage);
     case "next_number": return generateInfiniteNextNumberPuzzle(stage);
+    case "animal_value": return generateAnimalValuePuzzle(stage);
     case "wrong_numbers": return generateInfiniteWrongNumbersPuzzle(stage);
     case "equation_hunt": return generateInfiniteEquationHuntPuzzle(stage);
     case "consecutive": return generateInfiniteConsecutivePuzzle(stage);
@@ -8837,6 +8917,11 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
 }
 
 const GAME_HANDLERS = Object.freeze({
+  animal_value: Object.freeze({
+    key: "animal_value",
+    createPuzzle: () => generateAnimalValuePuzzle(),
+    validateAnswer: (puzzle, answer) => validateAnimalValueAnswer(puzzle, answer),
+  }),
   target_number: Object.freeze({
     key: "target_number",
     createPuzzle: (difficultyValue) => ({
@@ -10474,7 +10559,7 @@ app.post("/game/bot/start", requireAuth, challengeMutationRateLimit, requireGame
       [challengeId, req.auth.sub, gameKey, challengeMode, difficulty, stage,
        JSON.stringify(puzzle), stakePoints, lifetimeMs, JSON.stringify({ status: "active", plan, matchMode, gameKey })]
     );
-    if (isFirstFinishRaceGameKey(gameKey)) {
+    if (isFirstFinishRaceGameKey(gameKey) || (!tournamentMode && gameKey === "animal_value")) {
       await incrementAdaptiveBotTimingGameInTransaction(client, req.auth.sub, gameKey);
     }
     await client.query("COMMIT");
@@ -10546,7 +10631,7 @@ app.post("/game/challenges/start", requireAuth, challengeMutationRateLimit, requ
        FOR UPDATE`,
       [req.auth.sub, gameKey]
     );
-    const storedStage = Math.max(1, Math.min(Number(progressResult.rows[0]?.infinite_next_stage || 1), 1000));
+    const storedStage = Math.max(1, Math.min(Number(progressResult.rows[0]?.infinite_next_stage || 1), gameKey === "animal_value" ? 2_000_000_000 : 1000));
     const stage = forceStage
       ? requestedStage
       : (isUntimedSingleRunGameKey(gameKey) ? 1 : storedStage);
@@ -10914,7 +10999,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
 
     let won = null;
     let outcomeReason = null;
-    let rewards = challengeRewards(challenge.mode, challenge.stage);
+    let rewards = challengeRewards(challenge.mode, challenge.stage, gameKey);
     if (mergeInfiniteSingleRun) {
       // 729'da klasik skor hesabı yoktur. Sonsuz değer en yüksek 3^n taşının üssü,
       // XP ise yalnız daha önce görülmemiş yeni üsler için 20'şer puandır.
@@ -11166,7 +11251,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
         infiniteRunScore = reachedWave;
         awardedXp = 0;
       } else {
-        const completedStage = Math.max(1, Math.min(Number(challenge.stage || 1), 1000));
+        const completedStage = Math.max(1, Math.min(Number(challenge.stage || 1), gameKey === "animal_value" ? 2_000_000_000 : 1000));
         const newHighStage = Math.max(oldHighScore, completedStage);
         // Normal sonsuz oyunlarda sonsuz puan = gelinen en yüksek aşama.
         // Aynı/alt aşamalar tekrar oynanırsa XP verilmez; yeni rekor aşamasında sabit 20 XP verilir.
@@ -14555,7 +14640,7 @@ io.on("connection", (socket) => {
         table.puzzles,
         identity.twoPlayerFinishProfile
       );
-      if (isFirstFinishRaceGameKey(table.gameKey)) {
+      if (isFirstFinishRaceGameKey(table.gameKey) || normalizeBaseGameKey(table.gameKey) === "animal_value") {
         try {
           await incrementAdaptiveBotTimingGame(identity.player.id, table.gameKey);
         } catch (error) {
@@ -14683,7 +14768,7 @@ io.on("connection", (socket) => {
           listingId: botTable.listingId,
         };
         room.lobbyBotReservationConsumed = false;
-        if (isFirstFinishRaceGameKey(gameKey)) {
+        if (isFirstFinishRaceGameKey(gameKey) || normalizeBaseGameKey(gameKey) === "animal_value") {
           try {
             await incrementAdaptiveBotTimingGame(player.id, gameKey);
           } catch (error) {
