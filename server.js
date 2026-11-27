@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v41-sets";
+const SERVER_BUILD_ID = "shared-game-flow-v42-sets-validation";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -8989,16 +8989,20 @@ function setsMembershipValid(masks, cfg) {
   return true;
 }
 function setsAnswerIds(masks,ops) {
-  return masks.flatMap((mask,id)=>{
-    let groupHas=!!(mask&1), result=false;
-    for(let i=0;i<ops.length;i++) {const next=!!(mask&(1<<(i+1))); if(ops[i]===0) groupHas=groupHas&&next; else {result=result||groupHas;groupHas=next;}}
-    return (result||groupHas)?[id]:[];
-  });
+  // Explicit intersection groups, then their union. Same as the displayed parentheses.
+  const sets=Array.from({length:ops.length+1},(_,i)=>new Set(masks.flatMap((mask,id)=>(mask&(1<<i))?[id]:[])));
+  let group=sets[0]; const result=new Set();
+  for(let i=0;i<ops.length;i++) {
+    if(ops[i]===0) group=new Set([...group].filter(id=>sets[i+1].has(id)));
+    else { for(const id of group) result.add(id); group=sets[i+1]; }
+  }
+  for(const id of group) result.add(id);
+  return [...result].sort((a,b)=>a-b);
 }
 function setsDecode(puzzle) {
   const data=puzzle?.numbers;
   if(puzzle?.target!==36||!Array.isArray(data)||!data.every(Number.isSafeInteger)||!Array.isArray(puzzle.initialGrid)||puzzle.initialGrid.length!==0) return null;
-  const stage=data[0]; if(stage<0||stage!==(puzzle.infiniteStage||0)) return null;
+  const stage=data[0]; if(stage<0||(puzzle.infiniteStage!=null && stage!==puzzle.infiniteStage)) return null;
   const cfg=setsConfig(stage), n=cfg[0];
   if(data.length!==36+2*n) return null;
   const names=data.slice(1,1+n), ops=data.slice(1+n,2*n), masks=data.slice(2*n);
@@ -9031,8 +9035,15 @@ function generateSetsPuzzle(stage=0) {
   return {gameKey:"sets",difficulty:"Standard",target:36,numbers:[stage,...names,...ops,...masks],initialGrid:[],...(stage>0?{infiniteStage:stage}:{})};
 }
 function validateSetsAnswer(puzzle,answer={}) {
-  const q=setsDecode(puzzle), grid=answer?.grid;
-  return !!q&&Array.isArray(grid)&&grid.length===36&&grid.every((v,i)=>q.ids.includes(i)?v===i:v===null);
+  const q=setsDecode(puzzle), grid=answer?.grid, selected=answer?.selectedIds;
+  if(!q || !Array.isArray(grid) || grid.length!==36) return false;
+  // Legacy grid format is preserved. New clients also send the actual selected set.
+  const expected=new Set(q.ids);
+  for(let i=0;i<36;i++) if(expected.has(i)?grid[i]!==i:grid[i]!==null) return false;
+  if(selected!==undefined) {
+    if(!Array.isArray(selected)||selected.length!==expected.size||new Set(selected).size!==selected.length||!selected.every(id=>Number.isSafeInteger(id)&&expected.has(id))) return false;
+  }
+  return true;
 }
 
 function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
