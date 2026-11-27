@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v40-operation-match";
+const SERVER_BUILD_ID = "shared-game-flow-v41-sets";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -2106,6 +2106,12 @@ const GAME_DEFINITIONS = Object.freeze({
     }),
     infiniteDifficultyForStage: () => "Standard",
   }),
+  sets: Object.freeze({
+    key: "sets", displayName: "KÜMELER", roundDurationMs: 300_000, hundredStageDurationMs: 90_000,
+    botFirstFiveTimingSeconds: Object.freeze([240,300]), botUnder1000TimingSeconds: Object.freeze([200,300]),
+    botScoreTimingSeconds: Object.freeze({million:[6,50],hundredThousand:[12,70],tenThousand:[20,100],thousand:[50,150]}),
+    infiniteDifficultyForStage: () => "Standard",
+  }),
   operation_match: Object.freeze({
     key: "operation_match", displayName: "İŞLEMLERİ EŞLEŞTİR",
     roundDurationMs: 300_000, hundredStageDurationMs: 90_000,
@@ -3406,7 +3412,7 @@ function generateSecurePuzzle(difficultyValue) {
   return { difficulty, target: 20, numbers: shuffled([2, 4, 5]) };
 }
 function challengeRewards(mode, stage, gameKey) {
-  const safeStage = Math.max(1, Math.min(Number(stage || 1), (gameKey === "animal_value" || gameKey === "operation_match") ? 2_000_000_000 : 1000));
+  const safeStage = Math.max(1, Math.min(Number(stage || 1), (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets") ? 2_000_000_000 : 1000));
   if (mode === "infinite") {
     // 729 ve Rakam Avı aşağıdaki oyun-özel dallarda ele alınır.
     // Diğer oyunlarda sonsuz puan artık ulaşılan en yüksek aşamadır; XP ise
@@ -4876,7 +4882,7 @@ async function recordTwoPlayerFinishTime(playerId, elapsedMs, roundCountValue = 
 
 async function incrementAdaptiveBotTimingGameInTransaction(client, playerId, gameKey) {
   const base = normalizeBaseGameKey(gameKey);
-  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value" && base !== "operation_match") return;
+  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value" && base !== "operation_match" && base !== "sets") return;
   await ensurePlayerGameProgress(client, playerId, base);
   await client.query(
     `UPDATE player_game_progress
@@ -4890,7 +4896,7 @@ async function incrementAdaptiveBotTimingGameInTransaction(client, playerId, gam
 async function incrementAdaptiveBotTimingGame(playerId, gameKey) {
   if (!pool || !playerId) return;
   const base = normalizeBaseGameKey(gameKey);
-  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value" && base !== "operation_match") return;
+  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value" && base !== "operation_match" && base !== "sets") return;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -4995,7 +5001,7 @@ function createTwoPlayerBotFinishMs(finishProfile = {}, gameKey = "target_number
 
   // Mevcut oyun-bazlı finishCount yalnız ilk 5 kalibrasyon karşılaşmasını saymak için kullanılır.
   // Oyuncunun averageFinishMs değeri hiçbir koşulda bot süresine etki etmez.
-  const calibrationCount = (config.key === "animal_value" || config.key === "operation_match") ? profile.botGameCount : profile.finishCount;
+  const calibrationCount = (config.key === "animal_value" || config.key === "operation_match" || config.key === "sets") ? profile.botGameCount : profile.finishCount;
   if (calibrationCount < BOT_SCORE_TIMING_REQUIRED_FINISHES) {
     const configuredFirstFive = config?.botFirstFiveTimingSeconds;
     if (Array.isArray(configuredFirstFive) && configuredFirstFive.length >= 2) {
@@ -8954,6 +8960,81 @@ function validateOperationMatchAnswer(puzzle, answer={}) {
     Array.isArray(grid)&&grid.length===n&&grid.every((v,i)=>Number.isSafeInteger(v)&&v===values[i]);
 }
 
+const SETS_FALLBACKS = [[0, 0, 5, 6, 4, 0, 3, 6, 5, 7, 2, 4, 3, 5, 0, 2, 5, 3, 4, 2, 2, 1, 4, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [1, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 2, 0, 2, 1, 0, 0, 1, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [4, 0, 2, 5, 7, 4, 0, 0, 4, 3, 2, 0, 1, 0, 2, 0, 0, 0, 1, 4, 1, 1, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [2, 4, 6, 14, 8, 1, 0, 2, 2, 4, 8, 8, 9, 4, 9, 8, 3, 12, 0, 13, 5, 0, 7, 14, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [9, 9, 16, 29, 24, 20, 2, 27, 16, 13, 24, 27, 18, 8, 0, 23, 6, 8, 14, 0, 5, 6, 3, 22, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [45, 42, 51, 27, 28, 24, 15, 23, 52, 34, 0, 7, 25, 49, 60, 3, 40, 32, 33, 33, 29, 22, 62, 55, 15, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [18, 44, 63, 55, 62, 41, 29, 45, 8, 28, 19, 2, 59, 46, 34, 56, 63, 47, 61, 21, 6, 15, 37, 18, 57, 39, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [37, 18, 15, 58, 54, 61, 59, 63, 62, 29, 61, 57, 62, 50, 7, 25, 19, 42, 7, 46, 29, 36, 47, 43, 22, 45, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]];
+// Kümeler: üyelik maskeleri (36 eleman), sabit slot biçimi ve sunucu doğrulaması.
+function setsConfig(stage) {
+  if (stage === 0) return [3,8,12,2,7,1,4];
+  if (stage <= 20) return [2,4,6,1,3,1,3];
+  if (stage <= 40) return [3,6,8,2,5,1,4];
+  if (stage <= 60) return [4,8,10,2,7,0,2];
+  if (stage <= 80) return [5,10,12,2,8,0,2];
+  if (stage <= 100) return [6,12,14,2,10,0,2];
+  if (stage <= 120) return [6,14,16,2,12,0,2];
+  return [6,16,18,2,13,0,3];
+}
+function setsMembershipValid(masks, cfg) {
+  const [n,lo,hi,pLo,pHi,tLo,tHi] = cfg, all=(1<<n)-1;
+  if(masks.length!==36 || !masks.every(m=>Number.isSafeInteger(m)&&m>=0&&m<=all)) return false;
+  if(masks.slice(0,26).some(Boolean)&&masks.slice(26).some(Boolean)) return false;
+  const total=masks.filter(m=>m===all).length;
+  if(total<tLo||total>tHi) return false;
+  for(let i=0;i<n;i++) {
+    const size=masks.filter(m=>m&(1<<i)).length;
+    if(size<lo||size>hi) return false;
+    for(let j=i+1;j<n;j++) {
+      const pair=(1<<i)|(1<<j), common=masks.filter(m=>(m&pair)===pair).length;
+      if(common<pLo||common>pHi||(n===3&&common<=total)) return false;
+    }
+  }
+  return true;
+}
+function setsAnswerIds(masks,ops) {
+  return masks.flatMap((mask,id)=>{
+    let groupHas=!!(mask&1), result=false;
+    for(let i=0;i<ops.length;i++) {const next=!!(mask&(1<<(i+1))); if(ops[i]===0) groupHas=groupHas&&next; else {result=result||groupHas;groupHas=next;}}
+    return (result||groupHas)?[id]:[];
+  });
+}
+function setsDecode(puzzle) {
+  const data=puzzle?.numbers;
+  if(puzzle?.target!==36||!Array.isArray(data)||!data.every(Number.isSafeInteger)||!Array.isArray(puzzle.initialGrid)||puzzle.initialGrid.length!==0) return null;
+  const stage=data[0]; if(stage<0||stage!==(puzzle.infiniteStage||0)) return null;
+  const cfg=setsConfig(stage), n=cfg[0];
+  if(data.length!==36+2*n) return null;
+  const names=data.slice(1,1+n), ops=data.slice(1+n,2*n), masks=data.slice(2*n);
+  if(new Set(names).size!==n||!names.every(x=>x>=0&&x<26)||!ops.every(x=>x===0||x===1)) return null;
+  if(n===2&&ops[0]!==0||n===3&&ops.every(x=>x===1)||n>=4&&new Set(ops).size!==2) return null;
+  if(!setsMembershipValid(masks,cfg)) return null;
+  const ids=setsAnswerIds(masks,ops); return ids.length?{ids,masks,ops,names}:null;
+}
+function generateSetsPuzzle(stage=0) {
+  const cfg=setsConfig(stage), [n,lo,hi]=cfg;
+  // 0..25: a-z, 26..35: 0-9. Rakam evreni yalnız yeterli boyutlarda kullanılır.
+  let masks=null;
+  const digits=n<=3&&secureRandomInt(0,4)===0;
+  for(let trial=0;trial<5000;trial++) {
+    const useDigits=digits&&trial<500;
+    const m=Array(36).fill(0), domain=Array.from({length:useDigits?10:26},(_,i)=>useDigits?i+26:i);
+    for(let i=0;i<n;i++) for(const id of shuffled(domain.slice()).slice(0,secureRandomInt(lo,Math.min(hi,domain.length)+1))) m[id]|=1<<i;
+    if(setsMembershipValid(m,cfg)) {masks=m;break;}
+  }
+  if(!masks) {
+    // Doğrulanmış üyelik şablonları; harfleri ve küme sırasını karıştırarak çeşitlendirilir.
+    const fallback=SETS_FALLBACKS[stage===0?0:stage<=20?1:stage<=40?2:stage<=60?3:stage<=80?4:stage<=100?5:stage<=120?6:7];
+    const permutation=shuffled(Array.from({length:n},(_,i)=>i));
+    masks=shuffled(fallback.slice(0,26)).map(m=>permutation.reduce((v,old,i)=>v|(((m>>old)&1)<<i),0)).concat(Array(10).fill(0));
+    if(!setsMembershipValid(masks,cfg)) throw new Error("Küme şablonu geçersiz");
+  }
+  const names=shuffled(Array.from({length:26},(_,i)=>i)).slice(0,n);
+  const choices=n===2?[[0]]:n===3?[[0,0],[0,1],[1,0]]:Array.from({length:(1<<(n-1))-2},(_,i)=>Array.from({length:n-1},(_,j)=>((i+1)>>j)&1));
+  const ops=shuffled(choices).find(o=>setsAnswerIds(masks,o).length>0);
+  return {gameKey:"sets",difficulty:"Standard",target:36,numbers:[stage,...names,...ops,...masks],initialGrid:[],...(stage>0?{infiniteStage:stage}:{})};
+}
+function validateSetsAnswer(puzzle,answer={}) {
+  const q=setsDecode(puzzle), grid=answer?.grid;
+  return !!q&&Array.isArray(grid)&&grid.length===36&&grid.every((v,i)=>q.ids.includes(i)?v===i:v===null);
+}
+
 function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
   const stage = Math.max(1, Math.floor(Number(stageValue || 1)));
   switch (normalizeBaseGameKey(gameKey)) {
@@ -8965,6 +9046,7 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
     case "sort_order": return generateInfiniteSortOrderPuzzle(stage);
     case "dual_pyramid": return generateInfiniteDualPyramidPuzzle(stage);
     case "next_number": return generateInfiniteNextNumberPuzzle(stage);
+    case "sets": return generateSetsPuzzle(stage);
     case "operation_match": return generateOperationMatchPuzzle(stage);
     case "animal_value": return generateAnimalValuePuzzle(stage);
     case "wrong_numbers": return generateInfiniteWrongNumbersPuzzle(stage);
@@ -8984,6 +9066,7 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
 }
 
 const GAME_HANDLERS = Object.freeze({
+  sets: Object.freeze({key:"sets", createPuzzle: () => generateSetsPuzzle(), validateAnswer: (puzzle, answer) => validateSetsAnswer(puzzle, answer)}),
   operation_match: Object.freeze({
     key: "operation_match", createPuzzle: () => generateOperationMatchPuzzle(),
     validateAnswer: (puzzle, answer) => validateOperationMatchAnswer(puzzle, answer),
@@ -10630,7 +10713,7 @@ app.post("/game/bot/start", requireAuth, challengeMutationRateLimit, requireGame
       [challengeId, req.auth.sub, gameKey, challengeMode, difficulty, stage,
        JSON.stringify(puzzle), stakePoints, lifetimeMs, JSON.stringify({ status: "active", plan, matchMode, gameKey })]
     );
-    if (isFirstFinishRaceGameKey(gameKey) || (!tournamentMode && (gameKey === "animal_value" || gameKey === "operation_match"))) {
+    if (isFirstFinishRaceGameKey(gameKey) || (!tournamentMode && (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets"))) {
       await incrementAdaptiveBotTimingGameInTransaction(client, req.auth.sub, gameKey);
     }
     await client.query("COMMIT");
@@ -10702,7 +10785,7 @@ app.post("/game/challenges/start", requireAuth, challengeMutationRateLimit, requ
        FOR UPDATE`,
       [req.auth.sub, gameKey]
     );
-    const storedStage = Math.max(1, Math.min(Number(progressResult.rows[0]?.infinite_next_stage || 1), (gameKey === "animal_value" || gameKey === "operation_match") ? 2_000_000_000 : 1000));
+    const storedStage = Math.max(1, Math.min(Number(progressResult.rows[0]?.infinite_next_stage || 1), (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets") ? 2_000_000_000 : 1000));
     const stage = forceStage
       ? requestedStage
       : (isUntimedSingleRunGameKey(gameKey) ? 1 : storedStage);
@@ -11322,7 +11405,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
         infiniteRunScore = reachedWave;
         awardedXp = 0;
       } else {
-        const completedStage = Math.max(1, Math.min(Number(challenge.stage || 1), (gameKey === "animal_value" || gameKey === "operation_match") ? 2_000_000_000 : 1000));
+        const completedStage = Math.max(1, Math.min(Number(challenge.stage || 1), (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets") ? 2_000_000_000 : 1000));
         const newHighStage = Math.max(oldHighScore, completedStage);
         // Normal sonsuz oyunlarda sonsuz puan = gelinen en yüksek aşama.
         // Aynı/alt aşamalar tekrar oynanırsa XP verilmez; yeni rekor aşamasında sabit 20 XP verilir.
@@ -14711,7 +14794,7 @@ io.on("connection", (socket) => {
         table.puzzles,
         identity.twoPlayerFinishProfile
       );
-      if (isFirstFinishRaceGameKey(table.gameKey) || ["animal_value", "operation_match"].includes(normalizeBaseGameKey(table.gameKey))) {
+      if (isFirstFinishRaceGameKey(table.gameKey) || ["animal_value", "operation_match", "sets"].includes(normalizeBaseGameKey(table.gameKey))) {
         try {
           await incrementAdaptiveBotTimingGame(identity.player.id, table.gameKey);
         } catch (error) {
@@ -14839,7 +14922,7 @@ io.on("connection", (socket) => {
           listingId: botTable.listingId,
         };
         room.lobbyBotReservationConsumed = false;
-        if (isFirstFinishRaceGameKey(gameKey) || ["animal_value", "operation_match"].includes(normalizeBaseGameKey(gameKey))) {
+        if (isFirstFinishRaceGameKey(gameKey) || ["animal_value", "operation_match", "sets"].includes(normalizeBaseGameKey(gameKey))) {
           try {
             await incrementAdaptiveBotTimingGame(player.id, gameKey);
           } catch (error) {
