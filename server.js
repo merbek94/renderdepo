@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v42-sets-validation";
+const SERVER_BUILD_ID = "shared-game-flow-v43-number-route";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -975,6 +975,7 @@ async function grantInfiniteMilestoneDiamondsInTransaction(client, playerId, gam
 }
 
 function digitAttackReachedWave(challenge, evaluation) {
+  if (challenge?.puzzle?.gameKey === "number_route") return Math.max(0, Number(evaluation?.correct || 0));
   const rawReached = Math.max(0, Number(evaluation?.reachedWave ??
     (Number(evaluation?.correct || 0) + Number(evaluation?.mistakes || 0))));
   if (isEndlessDigitAttackPuzzle(challenge?.puzzle)) return rawReached;
@@ -2106,6 +2107,7 @@ const GAME_DEFINITIONS = Object.freeze({
     }),
     infiniteDifficultyForStage: () => "Standard",
   }),
+  number_route: Object.freeze({key:"number_route", displayName:"SAYI ROTASI", roundDurationMs:305_000, hundredStageDurationMs:305_000, infiniteDifficultyForStage:()=>"Standard"}),
   sets: Object.freeze({
     key: "sets", displayName: "KÜMELER", roundDurationMs: 300_000, hundredStageDurationMs: 90_000,
     botFirstFiveTimingSeconds: Object.freeze([240,300]), botUnder1000TimingSeconds: Object.freeze([200,300]),
@@ -4882,7 +4884,7 @@ async function recordTwoPlayerFinishTime(playerId, elapsedMs, roundCountValue = 
 
 async function incrementAdaptiveBotTimingGameInTransaction(client, playerId, gameKey) {
   const base = normalizeBaseGameKey(gameKey);
-  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value" && base !== "operation_match" && base !== "sets") return;
+  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value" && base !== "operation_match" && base !== "sets" && base !== "number_route") return;
   await ensurePlayerGameProgress(client, playerId, base);
   await client.query(
     `UPDATE player_game_progress
@@ -4896,7 +4898,7 @@ async function incrementAdaptiveBotTimingGameInTransaction(client, playerId, gam
 async function incrementAdaptiveBotTimingGame(playerId, gameKey) {
   if (!pool || !playerId) return;
   const base = normalizeBaseGameKey(gameKey);
-  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value" && base !== "operation_match" && base !== "sets") return;
+  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value" && base !== "operation_match" && base !== "sets" && base !== "number_route") return;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -5051,7 +5053,7 @@ function isRealtimeScoreBasedGameKey(gameKey) {
 
 function isUntimedSingleRunGameKey(gameKey) {
   const base = normalizeBaseGameKey(gameKey);
-  return base === "merge_5120" || base === "digit_hunt" || base === "digit_attack";
+  return base === "merge_5120" || base === "digit_hunt" || base === "digit_attack" || base === "number_route";
 }
 
 function isFirstFinishRaceGameKey(gameKey) {
@@ -5094,6 +5096,7 @@ function createGameAwareBotPlan(gameKey, difficulty, finishProfile = {}, botCont
     };
   }
 
+  if (baseGameKey === "number_route") return routeBotPlan(finishProfile,botContext);
   if (baseGameKey === "digit_attack" && botContext === "two_player") {
     return createDigitAttackTwoPlayerBotPlan(config, finishProfile);
   }
@@ -5764,6 +5767,7 @@ function normalizeDigitAttackChoices(answer = {}, maxCount = DIGIT_ATTACK_WAVE_C
 }
 
 function digitAttackEvaluateAnswer(puzzle, answer = {}) {
+  if(puzzle?.gameKey === "number_route") return routeEvaluate(puzzle,answer);
   if (!isDigitAttackPuzzleEncodingValid(puzzle)) return null;
 
   if (isEndlessDigitAttackPuzzle(puzzle)) {
@@ -9057,6 +9061,7 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
     case "sort_order": return generateInfiniteSortOrderPuzzle(stage);
     case "dual_pyramid": return generateInfiniteDualPyramidPuzzle(stage);
     case "next_number": return generateInfiniteNextNumberPuzzle(stage);
+    case "number_route": return generateRoutePuzzle(true);
     case "sets": return generateSetsPuzzle(stage);
     case "operation_match": return generateOperationMatchPuzzle(stage);
     case "animal_value": return generateAnimalValuePuzzle(stage);
@@ -9077,6 +9082,7 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
 }
 
 const GAME_HANDLERS = Object.freeze({
+  number_route: Object.freeze({key:"number_route", createPuzzle:()=>generateRoutePuzzle(false), validateAnswer:(p,a)=>validateDigitAttackChallengeAnswer(p,a), isWinningAnswer:(p,a)=>digitAttackAnswerIsWinning(p,a)}),
   sets: Object.freeze({key:"sets", createPuzzle: () => generateSetsPuzzle(), validateAnswer: (puzzle, answer) => validateSetsAnswer(puzzle, answer)}),
   operation_match: Object.freeze({
     key: "operation_match", createPuzzle: () => generateOperationMatchPuzzle(),
@@ -9775,7 +9781,7 @@ async function applyNormalRealtimeRewardsBatchInTransaction(client, room, realWi
       xpDelta: winnerXp,
       homeWinDelta: 0,
       finishSampleMs: isRealtimeScoreBasedGameKey(room.gameKey) ||
-        (["shortest_path", "digit_attack"].includes(baseGameKey) &&
+        (["shortest_path", "digit_attack", "number_route"].includes(baseGameKey) &&
           realWinner.wonRoundBecauseOpponentWrongAnswer === true)
         ? null
         : safeTwoPlayerFinishSampleMs(realWinner.totalElapsedMs, room.roundCount, room.gameKey),
@@ -10710,7 +10716,11 @@ app.post("/game/bot/start", requireAuth, challengeMutationRateLimit, requireGame
     const puzzle = tournamentMode
       ? generatePuzzleForGame(gameKey, difficulty)
       : generateTwoPlayerPuzzleForGame(gameKey, difficulty);
-    const basePlan = tournamentMode
+    if(gameKey === "number_route" && tournamentMode) {
+      const r=await client.query("SELECT general_score, bot_timing_game_count FROM player_game_progress WHERE player_id=$1 AND game_key=$2",[req.auth.sub,gameKey]);
+      finishProfile={generalScore:r.rows[0]?.general_score,botGameCount:r.rows[0]?.bot_timing_game_count};
+    }
+    const basePlan = gameKey === "number_route" ? routeBotPlan(finishProfile || {}, tournamentMode?"tournament":"two_player") : tournamentMode
       ? createTournamentBotPlan(gameKey, stage)
       : createGameAwareBotPlan(gameKey, difficulty, finishProfile || {}, "two_player");
     const plan = tournamentMode
@@ -10724,7 +10734,7 @@ app.post("/game/bot/start", requireAuth, challengeMutationRateLimit, requireGame
       [challengeId, req.auth.sub, gameKey, challengeMode, difficulty, stage,
        JSON.stringify(puzzle), stakePoints, lifetimeMs, JSON.stringify({ status: "active", plan, matchMode, gameKey })]
     );
-    if (isFirstFinishRaceGameKey(gameKey) || (!tournamentMode && (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets"))) {
+    if (gameKey === "number_route" || isFirstFinishRaceGameKey(gameKey) || (!tournamentMode && (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets"))) {
       await incrementAdaptiveBotTimingGameInTransaction(client, req.auth.sub, gameKey);
     }
     await client.query("COMMIT");
@@ -10765,7 +10775,7 @@ app.post("/game/challenges/start", requireAuth, challengeMutationRateLimit, requ
   const requestedStage = Number.isSafeInteger(requestedStageRaw)
     ? Math.max(1, Math.min(2_000_000_000, requestedStageRaw))
     : 1;
-  const stageJumpBlocked = gameKey === "merge_5120" || gameKey === "digit_hunt" || gameKey === "digit_attack";
+  const stageJumpBlocked = gameKey === "merge_5120" || gameKey === "digit_hunt" || gameKey === "digit_attack" || gameKey === "number_route";
   if (forceStage && stageJumpBlocked) {
     res.status(400).json({ ok: false, message: "Bu oyunda aşamaya git testi kullanılamaz." });
     return;
@@ -10902,7 +10912,7 @@ app.post("/game/challenges/progress", requireAuth, challengeMutationRateLimit, r
 
     const challenge = result.rows[0];
     const gameKey = normalizeBaseGameKey(challenge.game_key || challenge.puzzle?.gameKey);
-    if (gameKey !== "merge_5120" && gameKey !== "digit_hunt") {
+    if (gameKey !== "merge_5120" && gameKey !== "digit_hunt" && gameKey !== "number_route") {
       const error = new Error("Bu checkpoint endpoint'i yalnız 729 ve Rakam Avı modlarını destekler.");
       error.statusCode = 400;
       throw error;
@@ -10913,6 +10923,23 @@ app.post("/game/challenges/progress", requireAuth, challengeMutationRateLimit, r
       throw error;
     }
 
+    if(gameKey==="number_route") {
+      if(challenge.mode!=="infinite" || !routeEncoding(challenge.puzzle) || challenge.puzzle.target!==0 || moves.some(x=>!Number.isInteger(x)||x<0||x>1)) {const e=new Error("Geçersiz rota checkpoint'i.");e.statusCode=422;throw e;}
+      let count=Number(challenge.progress_state?.moveCount||0), correct=Number(challenge.progress_state?.correct||0), mistakes=Number(challenge.progress_state?.mistakes||0);
+      if(baseMoveCount>count){const e=new Error("Rota checkpoint sayacı ileride.");e.statusCode=422;throw e;}
+      for(let i=Math.max(0,count-baseMoveCount);i<moves.length;i++){
+        if(mistakes>=3)break;
+        if(moves[i]===routeWave(challenge.puzzle.numbers[0],count,true).correct)correct++;else mistakes++;
+        count++;
+      }
+      const prior=await client.query("SELECT infinite_score FROM player_game_progress WHERE player_id=$1 AND game_key=$2 FOR UPDATE",[req.auth.sub,gameKey]);
+      const old=Number(prior.rows[0]?.infinite_score||0);
+      if(correct>old){await grantInfiniteMilestoneDiamondsInTransaction(client,req.auth.sub,gameKey,old,correct);await applyGameInfiniteHighScoreInTransaction(client,req.auth.sub,gameKey,correct);}
+      const checkpoint={moveCount:count,correct,mistakes};
+      await client.query("UPDATE secure_game_challenges SET progress_state=$2::jsonb WHERE challenge_id=$1",[challengeId,JSON.stringify(checkpoint)]);
+      await client.query("UPDATE player_game_progress SET infinite_run_score=$3,infinite_next_stage=1,updated_at=NOW() WHERE player_id=$1 AND game_key=$2",[req.auth.sub,gameKey,correct]);
+      await client.query("COMMIT");res.json({ok:true,...checkpoint,infiniteScore:Math.max(old,correct)});return;
+    }
     if (gameKey === "digit_hunt") {
       const state = digitHuntApplyCheckpointMoves(
         challenge.puzzle,
@@ -11042,7 +11069,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
       }
       const error = new Error("Bu oyun sonucu daha önce işlendi."); error.statusCode = 409; throw error;
     }
-    if (Date.now() > new Date(challenge.expires_at).getTime()) {
+    if (Date.now() > new Date(challenge.expires_at).getTime() + (gameKey==="number_route"?60_000:0)) {
       const error = new Error("Oyun süresi doldu."); error.statusCode = 409; throw error;
     }
     const elapsedServerMs = Date.now() - new Date(challenge.created_at).getTime();
@@ -11057,7 +11084,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
     }
     const mergeInfiniteSingleRun = challenge.mode === "infinite" && gameKey === "merge_5120";
     const digitHuntInfiniteSingleRun = challenge.mode === "infinite" && gameKey === "digit_hunt";
-    const digitAttackInfiniteSingleRun = challenge.mode === "infinite" && gameKey === "digit_attack";
+    const digitAttackInfiniteSingleRun = challenge.mode === "infinite" && ["digit_attack","number_route"].includes(gameKey);
     const infiniteStageJumpTest = challenge.mode === "infinite" && challenge.result?.testStageJump === true;
     let replayedMergeState = null;
     let replayedDigitHuntState = null;
@@ -11128,7 +11155,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
         error.statusCode = 422;
         throw error;
       }
-    } else if (gameKey === "digit_attack") {
+    } else if (["digit_attack","number_route"].includes(gameKey)) {
       digitAttackEvaluation = digitAttackEvaluateAnswer(challenge.puzzle, req.body?.answer || {});
       if (!digitAttackEvaluation || !digitAttackEvaluation.terminal ||
           !validateDigitAttackChallengeAnswer(challenge.puzzle, req.body?.answer || {})) {
@@ -11160,7 +11187,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
     if (digitHuntInfiniteSingleRun) answerWon = true;
     const wrongAnswerReason = gameKey === "shortest_path"
       ? "wrong_route"
-      : gameKey === "digit_attack" ? "three_mistakes" : "wrong_answer";
+      : ["digit_attack","number_route"].includes(gameKey) ? "three_mistakes" : "wrong_answer";
 
     let won = null;
     let outcomeReason = null;
@@ -11181,9 +11208,19 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
       outcomeReason = "no_legal_move";
     }
     if (challenge.mode === "two_player_bot" || challenge.mode === "tournament_bot") {
-      const outcome = answerWon
+      let outcome = answerWon
         ? botOutcomeForElapsed(challenge.result?.plan || {}, elapsedServerMs, true)
         : { resolvable: true, won: false, reason: wrongAnswerReason };
+      if(gameKey==="number_route") {
+        const gameplay=botGameplayElapsedMs(challenge.result?.plan || {},elapsedServerMs);
+        const claimed=Number(req.body?.answer?.routeTerminalElapsedMs);
+        const minimum=Math.floor(Number(digitAttackEvaluation?.reachedWave||0)*10000/12)-250;
+        if(!Number.isSafeInteger(claimed)||claimed<minimum||claimed>Math.min(gameplay+1000,305000)){const e=new Error("Geçersiz rota bitiş zamanı.");e.statusCode=422;throw e;}
+        const plan=challenge.result?.plan||{};
+        const event=botPlanTimeMs(plan.leaveMs)??botPlanTimeMs(plan.finishMs);
+        if(event!==null&&event<claimed)outcome=botOutcomeForElapsed(plan,elapsedServerMs,true);
+        else outcome=answerWon?{resolvable:true,won:true,reason:"player_solved_first"}:{resolvable:true,won:false,reason:wrongAnswerReason};
+      }
       won = outcome.won;
       outcomeReason = outcome.reason;
       rewards = twoPlayerBotRewards(challenge.difficulty, won === true, challenge.wager_points);
@@ -11323,7 +11360,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
         ok: true, gameKey, ...state,
         generalDelta: 0, infiniteDelta: 0, xpDelta: 0,
         runScore: digitAttackInfiniteSingleRun
-          ? Math.max(0, Number(digitAttackEvaluation?.correct || 0) + Number(digitAttackEvaluation?.mistakes || 0))
+          ? digitAttackReachedWave(challenge, digitAttackEvaluation)
           : 0,
         won: false, outcomeReason: wrongAnswerReason, elapsedServerMs,
       };
@@ -13227,6 +13264,7 @@ function writeDigitAttackResumeFlowCheckpoint(
 }
 
 function scheduleDigitAttackAwayFlow(room, playerId) {
+  if(room && normalizeBaseGameKey(room.gameKey)==="number_route") return scheduleRouteAway(room,playerId);
   const participant = getParticipant(room, playerId);
   if (!room || room.resolved || !participant || participant.isBot || participant.finishedAt) return;
   if (normalizeBaseGameKey(room.gameKey) !== "digit_attack") return;
@@ -13433,7 +13471,7 @@ function scheduleRealtimeRound(room, prepareMs = 3_000) {
   }, safePrepareMs + roundLimitMs + (isRealtimeScoreBasedGameKey(room.gameKey) ? 2_000 : 0));
   if (typeof room.deadlineHandle.unref === "function") room.deadlineHandle.unref();
 
-  if (normalizeBaseGameKey(room.gameKey) === "digit_attack") {
+  if (["digit_attack","number_route"].includes(normalizeBaseGameKey(room.gameKey))) {
     roomParticipants(room).forEach((participant) => {
       if (!participant.isBot && (participant.awaySince || participant.backgrounded === true)) {
         scheduleDigitAttackAwayFlow(room, participant.playerId);
@@ -13451,6 +13489,7 @@ function scheduleRealtimeRound(room, prepareMs = 3_000) {
       String(room.gameKey || "").endsWith("_tournament") ? "tournament" : "two_player"
     );
     room.activeBotPlan = botPlan;
+    if(normalizeBaseGameKey(room.gameKey)==="number_route" && botPlan.finishMs==null && botPlan.leaveMs==null)return;
     const botLeaveMs = botPlanTimeMs(botPlan.leaveMs);
     const botElapsedMs = botLeaveMs !== null
       ? Math.min(botLeaveMs, Math.max(1, roundLimitMs - 1))
@@ -14805,7 +14844,7 @@ io.on("connection", (socket) => {
         table.puzzles,
         identity.twoPlayerFinishProfile
       );
-      if (isFirstFinishRaceGameKey(table.gameKey) || ["animal_value", "operation_match", "sets"].includes(normalizeBaseGameKey(table.gameKey))) {
+      if (isFirstFinishRaceGameKey(table.gameKey) || ["animal_value", "operation_match", "sets", "number_route"].includes(normalizeBaseGameKey(table.gameKey))) {
         try {
           await incrementAdaptiveBotTimingGame(identity.player.id, table.gameKey);
         } catch (error) {
@@ -14933,7 +14972,7 @@ io.on("connection", (socket) => {
           listingId: botTable.listingId,
         };
         room.lobbyBotReservationConsumed = false;
-        if (isFirstFinishRaceGameKey(gameKey) || ["animal_value", "operation_match", "sets"].includes(normalizeBaseGameKey(gameKey))) {
+        if (isFirstFinishRaceGameKey(gameKey) || ["animal_value", "operation_match", "sets", "number_route"].includes(normalizeBaseGameKey(gameKey))) {
           try {
             await incrementAdaptiveBotTimingGame(player.id, gameKey);
           } catch (error) {
@@ -15749,6 +15788,11 @@ io.on("connection", (socket) => {
 
       // Assignment intentionally replaces the previous checkpoint. We keep one latest state,
       // not a growing list of moves or historical snapshots.
+      if(gameKey==="number_route") {
+        if(numberSlots.length!==36||operatorSlots.length!==0||!Number.isInteger(numberSlots[0])||numberSlots[0]<0||numberSlots[0]>30||![0,1].includes(numberSlots[3])||!Number.isInteger(numberSlots[4])||numberSlots[4]<0||numberSlots[4]>Math.max(0,Date.now()-Number(room.startsAtMillis||room.createdAt))+1000||!Number.isInteger(numberSlots[5])||numberSlots[5]<0||numberSlots[5]>9999)return;
+        const count=numberSlots[0];const evaluated=count===0?{correct:0,mistakes:0}:routeEvaluate(room.puzzle,{choices:numberSlots.slice(6,6+count)});if(!evaluated||evaluated.correct!==numberSlots[1]||evaluated.mistakes!==numberSlots[2])return;
+        const prev=participant.resumeCheckpoint?.board?.numberSlots;if(prev && (prev[0]>count || prev[0]===count&&prev[4]>numberSlots[4]))return;
+      }
       participant.resumeCheckpoint = checkpoint;
       if (participant.awaySince || participant.backgrounded === true) {
         scheduleDigitAttackAwayFlow(room, participant.playerId);
@@ -15880,7 +15924,7 @@ io.on("connection", (socket) => {
           participant,
           elapsedMs,
           normalizeBaseGameKey(room.gameKey) === "shortest_path" ? "wrong_route" :
-            normalizeBaseGameKey(room.gameKey) === "digit_attack" ? "three_mistakes" : "wrong_answer"
+            ["digit_attack","number_route"].includes(normalizeBaseGameKey(room.gameKey)) ? "three_mistakes" : "wrong_answer"
         );
       }
     }
@@ -16229,3 +16273,59 @@ initDatabase()
     });
     process.exitCode = 1;
   });
+// Sayı Rotası: deterministic, independent question pairs; only the seed is transported.
+function routeHash(seed,index,salt) {
+  let x=(seed ^ Math.imul(index+1,0x9e3779b9) ^ Math.imul(salt+1,0x85ebca6b))|0;
+  x=Math.imul(x^(x>>>16),0x7feb352d); x=Math.imul(x^(x>>>15),0x846ca68b);
+  return (x^(x>>>16))>>>0;
+}
+function routeWave(seed,index,endless) {
+  const min=endless&&index<50?1:2;
+  const max=!endless||index<300? (endless&&index<50?10:40):index<400?80:index<500?100:150;
+  const rand=(salt,n)=>routeHash(seed,index,salt)%n;
+  const low=2*min+rand(0,max-3*min);
+  const high=low+1+rand(1,Math.min(5,max-min-low));
+  function expr(result,salt){
+    if(rand(salt,2)===0){const a=min+rand(salt+1,result-2*min+1);return [a,0,result-a];}
+    const b=min+rand(salt+1,max-result-min+1);return [result+b,1,b];
+  }
+  const correct=rand(6,2); return {correct,rows:correct===0?[expr(high,2),expr(low,4)]:[expr(low,2),expr(high,4)]};
+}
+function generateRoutePuzzle(endless){return {gameKey:"number_route",difficulty:"Standard",target:endless?0:30,numbers:[secureRandomInt(1,1000001),secureRandomInt(2,10)],initialGrid:[]};}
+function routeEncoding(p){return p?.gameKey==="number_route"&&[0,30].includes(p.target)&&Array.isArray(p.numbers)&&p.numbers.length===2&&Number.isInteger(p.numbers[0])&&p.numbers[0]>=1&&p.numbers[0]<=1000000&&Number.isInteger(p.numbers[1])&&p.numbers[1]>=2&&p.numbers[1]<=9;}
+function routeEvaluate(p,a){
+  if(!routeEncoding(p)||!Array.isArray(a?.choices)||a.choices.length<1||(p.target!==0&&a.choices.length>30))return null;
+  let correct=0,mistakes=0;for(let i=0;i<a.choices.length;i++){
+    const lane=a.choices[i];if(!Number.isInteger(lane)||lane<0||lane>1)return null;
+    if(lane===routeWave(p.numbers[0],i,p.target===0).correct)correct++;else mistakes++;
+    if(mistakes===3&&i!==a.choices.length-1)return null;
+  }
+  return {correct,mistakes,terminal:mistakes===3||(p.target===30&&a.choices.length===30),won:p.target===30&&a.choices.length===30&&mistakes<3,reachedWave:a.choices.length};
+}
+function routeBotPlan(raw,context="two_player"){
+  const p=normalizeTwoPlayerFinishProfile(raw),s=p.generalScore,n=p.botGameCount;
+  const range=n<5?[240,300]:s<1000?[180,300]:s<10000?[90,180]:s<100000?[60,150]:s<1000000?[35,80]:[25,60];
+  const threshold=s<1000?4000:s<10000?3200:s<100000?2500:s<1000000?1500:500; const roll=secureRandomInt(0,10000);
+  const loss=n<5?(n===1||n===3):roll<threshold;
+  if(n>=5 && !loss && context!=="tournament") {if(roll<threshold+560)return {finishMs:null,leaveMs:secureRandomInt(0,120)*1000};if(roll<threshold+1630)return {finishMs:null,leaveMs:null};}
+  return loss?{finishMs:secureRandomInt(12000,range[1]*1000),leaveMs:null,forcedLoss:true,forcedLossReason:"bot_three_mistakes"}:{finishMs:secureRandomInt(range[0]*1000,range[1]*1000),leaveMs:null};
+}
+function scheduleRouteAway(room,id){
+  const p=getParticipant(room,id);if(!p||p.isBot||p.finishedAt||room.resolved||(!p.awaySince&&!p.backgrounded))return;
+  clearDigitAttackFlowTimeout(p);
+  const start=Number(room.startsAtMillis||room.createdAt||Date.now());
+  const cp=p.resumeCheckpoint?.roundIndex===room.roundIndex&&p.resumeCheckpoint?.gameKey==="number_route"?p.resumeCheckpoint.board?.numberSlots:null;
+  const count=Number(cp?.[0]||0), lane=cp?.[3]===1?1:0;
+  const choices=Array.isArray(cp)&&count>=0&&count<=30?cp.slice(6,6+count):[];
+  if(choices.length>=30||choices.length&&(!routeEvaluate(room.puzzle,{choices})||routeEvaluate(room.puzzle,{choices}).terminal))return;
+  const elapsed=Math.max(0,Number(cp?.[4]||0)); const fraction=Math.max(0,Math.min(9999,Number(cp?.[5]||0)));
+  const impact=start+elapsed+10000-fraction;
+  p.digitAttackFlowHandle=setTimeout(()=>{
+    p.digitAttackFlowHandle=null;if(room.resolved||p.finishedAt||(!p.awaySince&&!p.backgrounded))return;
+    choices.push(lane);const r=routeEvaluate(room.puzzle,{choices});if(!r)return;
+    const slots=[choices.length,r.correct,r.mistakes,lane,Math.max(0,impact-start),0,...choices];while(slots.length<36)slots.push(null);
+    p.resumeCheckpoint={roundIndex:room.roundIndex,gameKey:"number_route",updatedAtMillis:impact,board:{numberSlots:slots,operatorSlots:[]}};
+    if(r.terminal){if(r.won)registerRealtimeRoundFinish(room,p,Math.max(1,impact-start));else registerRealtimeRoundLoss(room,p,Math.max(1,impact-start),"digit_attack_away_three_mistakes");}
+    else scheduleRouteAway(room,id);
+  },Math.max(0,impact-Date.now()));p.digitAttackFlowHandle.unref?.();
+}
