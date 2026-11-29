@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v43-number-route";
+const SERVER_BUILD_ID = "shared-game-flow-v44-four-games";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -2019,6 +2019,10 @@ function buildSolvableTarget(numbers, minTarget, maxTarget, requireMultiplyOrDiv
 }
 
 const GAME_DEFINITIONS = Object.freeze({
+  coordinate_route: Object.freeze({key:"coordinate_route", displayName:"KOORDİNAT ROTASI", roundDurationMs:300_000,hundredStageDurationMs:90_000,botFirstFiveTimingSeconds:[240,300],botUnder1000TimingSeconds:[200,300],botScoreTimingSeconds:Object.freeze({million:[10,65],hundredThousand:[30,75],tenThousand:[50,100],thousand:[120,200]}),infiniteDifficultyForStage:()=>"Standard"}),
+  fixed_chain: Object.freeze({key:"fixed_chain", displayName:"İŞLEM ZİNCİRİ", roundDurationMs:300_000,hundredStageDurationMs:90_000,botScoreTimingSeconds:Object.freeze({million70:[4,24],million30:[4,40],hundredThousand:[6,36],tenThousand:[8,48],thousand:[16,120]}),infiniteDifficultyForStage:()=>"Standard"}),
+  water_balance: Object.freeze({key:"water_balance", displayName:"SU DENGESİ", roundDurationMs:300_000,hundredStageDurationMs:90_000,botFirstFiveTimingSeconds:[240,300],botUnder1000TimingSeconds:[200,300],botScoreTimingSeconds:Object.freeze({million:[5,40],hundredThousand:[16,120],tenThousand:[30,150],thousand:[80,200]}),infiniteDifficultyForStage:()=>"Standard"}),
+  speed_race: Object.freeze({key:"speed_race", displayName:"HIZ YARIŞI", roundDurationMs:300_000,hundredStageDurationMs:90_000,botFirstFiveTimingSeconds:[240,300],botUnder1000TimingSeconds:[200,300],botScoreTimingSeconds:Object.freeze({million:[3,37],hundredThousand:[6,80],tenThousand:[30,120],thousand:[80,180]}),infiniteDifficultyForStage:()=>"Standard"}),
   target_number: Object.freeze({
     key: "target_number",
     displayName: "HEDEF SAYIYI BUL",
@@ -3414,7 +3418,7 @@ function generateSecurePuzzle(difficultyValue) {
   return { difficulty, target: 20, numbers: shuffled([2, 4, 5]) };
 }
 function challengeRewards(mode, stage, gameKey) {
-  const safeStage = Math.max(1, Math.min(Number(stage || 1), (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets") ? 2_000_000_000 : 1000));
+  const safeStage = Math.max(1, Math.min(Number(stage || 1), (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets" || fourGame(gameKey)) ? 2_000_000_000 : 1000));
   if (mode === "infinite") {
     // 729 ve Rakam Avı aşağıdaki oyun-özel dallarda ele alınır.
     // Diğer oyunlarda sonsuz puan artık ulaşılan en yüksek aşamadır; XP ise
@@ -4884,7 +4888,7 @@ async function recordTwoPlayerFinishTime(playerId, elapsedMs, roundCountValue = 
 
 async function incrementAdaptiveBotTimingGameInTransaction(client, playerId, gameKey) {
   const base = normalizeBaseGameKey(gameKey);
-  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value" && base !== "operation_match" && base !== "sets" && base !== "number_route") return;
+  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value" && base !== "operation_match" && base !== "sets" && base !== "number_route" && !fourGame(base)) return;
   await ensurePlayerGameProgress(client, playerId, base);
   await client.query(
     `UPDATE player_game_progress
@@ -4898,7 +4902,7 @@ async function incrementAdaptiveBotTimingGameInTransaction(client, playerId, gam
 async function incrementAdaptiveBotTimingGame(playerId, gameKey) {
   if (!pool || !playerId) return;
   const base = normalizeBaseGameKey(gameKey);
-  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value" && base !== "operation_match" && base !== "sets" && base !== "number_route") return;
+  if (base !== "merge_5120" && base !== "digit_hunt" && base !== "animal_value" && base !== "operation_match" && base !== "sets" && base !== "number_route" && !fourGame(base)) return;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -5003,7 +5007,7 @@ function createTwoPlayerBotFinishMs(finishProfile = {}, gameKey = "target_number
 
   // Mevcut oyun-bazlı finishCount yalnız ilk 5 kalibrasyon karşılaşmasını saymak için kullanılır.
   // Oyuncunun averageFinishMs değeri hiçbir koşulda bot süresine etki etmez.
-  const calibrationCount = (config.key === "animal_value" || config.key === "operation_match" || config.key === "sets") ? profile.botGameCount : profile.finishCount;
+  const calibrationCount = (config.key === "animal_value" || config.key === "operation_match" || config.key === "sets" || (fourGame(config.key) && config.key !== "fixed_chain")) ? profile.botGameCount : profile.finishCount;
   if (calibrationCount < BOT_SCORE_TIMING_REQUIRED_FINISHES) {
     const configuredFirstFive = config?.botFirstFiveTimingSeconds;
     if (Array.isArray(configuredFirstFive) && configuredFirstFive.length >= 2) {
@@ -9050,6 +9054,75 @@ function validateSetsAnswer(puzzle,answer={}) {
   return true;
 }
 
+// Dört yeni oyun: aynı oyun motoru, ayrı puzzle/cevap kodlaması.
+function fourGame(key) { return ['coordinate_route','fixed_chain','water_balance','speed_race'].includes(key); }
+function fourRand(a,b) { return secureRandomInt(a,b+1); }
+function fourPuzzle(key,stage,target,numbers) { return {gameKey:key,difficulty:'Standard',target,numbers:[stage,...numbers],initialGrid:[],...(stage>0?{infiniteStage:stage}:{})}; }
+function fourBand(s) { return s===0?1:Math.min(6,Math.floor((s-1)/20)); }
+function coordinatePuzzle(s=0) {
+  const count=[4,6,8,10,12,12,16][fourBand(s)];
+  for (;;) {
+    const x=fourRand(-12,12),y=fourRand(-12,12); let a=x,b=y; const steps=[];
+    for(let i=0;i<count;i++) {
+      const moves=[]; for(let d=0;d<4;d++)for(let k=1;k<=8;k++) {
+        const u=a+[1,0,-1,0][d]*k,v=b+[0,1,0,-1][d]*k;
+        if(Math.abs(u)<=15&&Math.abs(v)<=15)moves.push([d,k,u,v]);
+      }
+      const [d,k,u,v]=moves[fourRand(0,moves.length-1)];steps.push(d,k);a=u;b=v;
+    }
+    if((a!==x||b!==y)&&new Set(steps.filter((_,i)=>i%2===0)).size>=2)return fourPuzzle('coordinate_route',s,2,[x+15,y+15,...steps]);
+  }
+}
+const fourOps=['+','−','×','÷'];
+function chainValue(values,ops) {
+  if(values.length!==ops.length+1 || ops.some((op,i)=>op===3&&values[i]===values[i+1]))return null;
+  return evaluateExpression(values,ops.map(o=>fourOps[o]));
+}
+function chainPuzzle(s=0) {
+  const b=fourBand(s),count=[4,5,5,6,7,8,8][b],cap=[240,240,300,450,600,1000,1000][b];
+  for(;;){
+    const values=Array.from({length:count},()=>fourRand(2,9)),ops=Array.from({length:count-1},()=>fourRand(0,3));
+    if(b===0&&(!ops.includes(0)||!ops.includes(1)))continue;
+    if(new Set(ops).size<2)continue;
+    const result=chainValue(values,ops);if(result===null||Math.abs(result-Math.round(result))>1e-7||result<1||result>cap)continue;
+    return fourPuzzle('fixed_chain',s,Math.round(result),[count,...ops,...shuffled(values)]);
+  }
+}
+function waterPuzzle(s=0) {
+  const b=fourBand(s),n=[2,3,4,5,6,7,8][b],max=[10,20,30,40,50,60,100][b],lo=[20,40,60,80,100,120,200][b],hi=[50,200,300,400,500,600,1000][b];
+  for(;;){
+    const fill=fourRand(0,1),inCount=fourRand(1,n-1),rates=shuffled(Array.from({length:n},(_,i)=>fourRand(2,max)*(i<inCount?1:-1))),net=rates.reduce((a,v)=>a+v,0);
+    if(net===0||(net>0)!==Boolean(fill))continue;
+    const minT=Math.ceil(lo/Math.abs(net)),maxT=Math.floor(hi/Math.abs(net)); if(minT>maxT)continue;
+    const capacity=fourRand(minT,maxT)*Math.abs(net);
+    return fourPuzzle('water_balance',s,1,[fill,capacity,...rates.map(r=>r+100)]);
+  }
+}
+function speedPuzzle(s=0) {
+  const b=fourBand(s),n=[2,2,4,5,6,7,8][b],max=[40,100,100,150,200,250,300][b],min=b===1?40:10,cap=[10,50,80,100,150,200,300][b];
+  let speeds,positions,pairs,meet=0;
+  if(n===2){
+    meet=b===0?1:fourRand(0,1);
+    const a=fourRand(min,max); let c=fourRand(min,max); if(!meet){while(c===a)c=fourRand(min,max);}
+    speeds=meet?[a,c]:[Math.min(a,c),Math.max(a,c)];positions=[0,(meet?a+c:Math.abs(a-c))*fourRand(2,cap)];pairs=[[1,0]];
+  }else{
+    const d=fourRand(1,Math.floor((max-min)/(n-1))),base=fourRand(min,max-d*(n-1));
+    const k=fourRand(1,Math.max(1,Math.floor((cap-2)/(2*n-2)))),t=fourRand(2,cap-k*(2*n-3));
+    speeds=Array.from({length:n},(_,i)=>base+d*i);positions=Array.from({length:n},(_,i)=>d*(t*i+k*i*i));
+    const all=[];for(let i=1;i<n;i++)for(let j=0;j<i;j++)all.push([i,j]);pairs=shuffled(all).slice(0,n===4?3:n);
+  }
+  return fourPuzzle('speed_race',s,pairs.length,[meet,n,...speeds.flatMap((v,i)=>[v,positions[i],fourRand(0,3)]),...pairs.flat()]);
+}
+function validateFourAnswer(p,a) {
+  const g=a?.grid,n=p?.numbers;if(!Array.isArray(g)||!g.every(Number.isSafeInteger)||!Array.isArray(n))return false;
+  switch(p.gameKey){
+    case 'coordinate_route': {let x=n[1],y=n[2];for(let i=3;i<n.length;i+=2){x+=[1,0,-1,0][n[i]]*n[i+1];y+=[0,1,0,-1][n[i]]*n[i+1];}return g.length===2&&g[0]===x&&g[1]===y;}
+    case 'fixed_chain': {const c=n[1],ops=n.slice(2,c+1),pool=n.slice(c+1);if(g.length!==c||new Set(g).size!==c||g.some(i=>i<0||i>=c))return false;const v=chainValue(g.map(i=>pool[i]),ops);return v!==null&&Math.abs(v-p.target)<1e-7;}
+    case 'water_balance': {const net=n.slice(3).reduce((a,v)=>a+v-100,0);return g.length===1&&g[0]>0&&g[0]*Math.abs(net)===n[2];}
+    case 'speed_race': {const count=n[2],start=3+count*3;if(g.length!==p.target)return false;return g.every((v,i)=>{const a=n[start+2*i],b=n[start+2*i+1],sa=n[3+a*3],sb=n[3+b*3],dist=n[4+a*3]-n[4+b*3];return v>=2&&v*(n[1]?sa+sb:sa-sb)===dist;});}
+  }return false;
+}
+
 function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
   const stage = Math.max(1, Math.floor(Number(stageValue || 1)));
   switch (normalizeBaseGameKey(gameKey)) {
@@ -9062,6 +9135,10 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
     case "dual_pyramid": return generateInfiniteDualPyramidPuzzle(stage);
     case "next_number": return generateInfiniteNextNumberPuzzle(stage);
     case "number_route": return generateRoutePuzzle(true);
+    case "coordinate_route": return coordinatePuzzle(stage);
+    case "fixed_chain": return chainPuzzle(stage);
+    case "water_balance": return waterPuzzle(stage);
+    case "speed_race": return speedPuzzle(stage);
     case "sets": return generateSetsPuzzle(stage);
     case "operation_match": return generateOperationMatchPuzzle(stage);
     case "animal_value": return generateAnimalValuePuzzle(stage);
@@ -9082,6 +9159,10 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
 }
 
 const GAME_HANDLERS = Object.freeze({
+  coordinate_route: Object.freeze({key:"coordinate_route",createPuzzle:()=>coordinatePuzzle(),validateAnswer:validateFourAnswer}),
+  fixed_chain: Object.freeze({key:"fixed_chain",createPuzzle:()=>chainPuzzle(),validateAnswer:validateFourAnswer}),
+  water_balance: Object.freeze({key:"water_balance",createPuzzle:()=>waterPuzzle(),validateAnswer:validateFourAnswer}),
+  speed_race: Object.freeze({key:"speed_race",createPuzzle:()=>speedPuzzle(),validateAnswer:validateFourAnswer}),
   number_route: Object.freeze({key:"number_route", createPuzzle:()=>generateRoutePuzzle(false), validateAnswer:(p,a)=>validateDigitAttackChallengeAnswer(p,a), isWinningAnswer:(p,a)=>digitAttackAnswerIsWinning(p,a)}),
   sets: Object.freeze({key:"sets", createPuzzle: () => generateSetsPuzzle(), validateAnswer: (puzzle, answer) => validateSetsAnswer(puzzle, answer)}),
   operation_match: Object.freeze({
@@ -10734,7 +10815,7 @@ app.post("/game/bot/start", requireAuth, challengeMutationRateLimit, requireGame
       [challengeId, req.auth.sub, gameKey, challengeMode, difficulty, stage,
        JSON.stringify(puzzle), stakePoints, lifetimeMs, JSON.stringify({ status: "active", plan, matchMode, gameKey })]
     );
-    if (gameKey === "number_route" || isFirstFinishRaceGameKey(gameKey) || (!tournamentMode && (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets"))) {
+    if (gameKey === "number_route" || isFirstFinishRaceGameKey(gameKey) || (!tournamentMode && (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets" || (fourGame(gameKey) && gameKey !== "fixed_chain")))) {
       await incrementAdaptiveBotTimingGameInTransaction(client, req.auth.sub, gameKey);
     }
     await client.query("COMMIT");
@@ -10806,7 +10887,7 @@ app.post("/game/challenges/start", requireAuth, challengeMutationRateLimit, requ
        FOR UPDATE`,
       [req.auth.sub, gameKey]
     );
-    const storedStage = Math.max(1, Math.min(Number(progressResult.rows[0]?.infinite_next_stage || 1), (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets") ? 2_000_000_000 : 1000));
+    const storedStage = Math.max(1, Math.min(Number(progressResult.rows[0]?.infinite_next_stage || 1), (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets" || fourGame(gameKey)) ? 2_000_000_000 : 1000));
     const stage = forceStage
       ? requestedStage
       : (isUntimedSingleRunGameKey(gameKey) ? 1 : storedStage);
@@ -11453,7 +11534,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
         infiniteRunScore = reachedWave;
         awardedXp = 0;
       } else {
-        const completedStage = Math.max(1, Math.min(Number(challenge.stage || 1), (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets") ? 2_000_000_000 : 1000));
+        const completedStage = Math.max(1, Math.min(Number(challenge.stage || 1), (gameKey === "animal_value" || gameKey === "operation_match" || gameKey === "sets" || fourGame(gameKey)) ? 2_000_000_000 : 1000));
         const newHighStage = Math.max(oldHighScore, completedStage);
         // Normal sonsuz oyunlarda sonsuz puan = gelinen en yüksek aşama.
         // Aynı/alt aşamalar tekrar oynanırsa XP verilmez; yeni rekor aşamasında sabit 20 XP verilir.
@@ -14844,7 +14925,7 @@ io.on("connection", (socket) => {
         table.puzzles,
         identity.twoPlayerFinishProfile
       );
-      if (isFirstFinishRaceGameKey(table.gameKey) || ["animal_value", "operation_match", "sets", "number_route"].includes(normalizeBaseGameKey(table.gameKey))) {
+      if (isFirstFinishRaceGameKey(table.gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race"].includes(normalizeBaseGameKey(table.gameKey))) {
         try {
           await incrementAdaptiveBotTimingGame(identity.player.id, table.gameKey);
         } catch (error) {
@@ -14972,7 +15053,7 @@ io.on("connection", (socket) => {
           listingId: botTable.listingId,
         };
         room.lobbyBotReservationConsumed = false;
-        if (isFirstFinishRaceGameKey(gameKey) || ["animal_value", "operation_match", "sets", "number_route"].includes(normalizeBaseGameKey(gameKey))) {
+        if (isFirstFinishRaceGameKey(gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race"].includes(normalizeBaseGameKey(gameKey))) {
           try {
             await incrementAdaptiveBotTimingGame(player.id, gameKey);
           } catch (error) {
