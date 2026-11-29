@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v44-four-games";
+const SERVER_BUILD_ID = "shared-game-flow-v45-four-games-ui";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -9098,16 +9098,41 @@ function waterPuzzle(s=0) {
     return fourPuzzle('water_balance',s,1,[fill,capacity,...rates.map(r=>r+100)]);
   }
 }
+const speedPlanCache = new Map();
 function speedPuzzle(s=0) {
   const b=fourBand(s),n=[2,2,4,5,6,7,8][b],max=[40,100,100,150,200,250,300][b],min=b===1?40:10,cap=[10,50,80,100,150,200,300][b];
+  // Bağımsız iki olasılık: tüm hızlar 10'un katı, tüm cevaplar 5'in katı.
+  // Diğer dalda hiçbir hız/cevap ilgili kat değildir; gerçek oran %75/%50 kalır.
+  const chance=s===0||s<=120?75:50;
+  const roundSpeeds=fourRand(1,100)<=chance,roundAnswers=fourRand(1,100)<=chance;
+  const choose=values=>values[fourRand(0,values.length-1)];
+  const range=(lo,hi)=>Array.from({length:hi-lo+1},(_,i)=>lo+i);
   let speeds,positions,pairs,meet=0;
   if(n===2){
     meet=b===0?1:fourRand(0,1);
-    const a=fourRand(min,max); let c=fourRand(min,max); if(!meet){while(c===a)c=fourRand(min,max);}
-    speeds=meet?[a,c]:[Math.min(a,c),Math.max(a,c)];positions=[0,(meet?a+c:Math.abs(a-c))*fourRand(2,cap)];pairs=[[1,0]];
+    const eligible=range(min,max).filter(v=>(v%10===0)===roundSpeeds);
+    const a=choose(eligible),c=choose(meet?eligible:eligible.filter(v=>v!==a));
+    const time=choose(range(2,cap).filter(v=>(v%5===0)===roundAnswers));
+    speeds=meet?[a,c]:[Math.min(a,c),Math.max(a,c)];positions=[0,(meet?a+c:Math.abs(a-c))*time];pairs=[[1,0]];
   }else{
-    const d=fourRand(1,Math.floor((max-min)/(n-1))),base=fourRand(min,max-d*(n-1));
-    const k=fourRand(1,Math.max(1,Math.floor((cap-2)/(2*n-2)))),t=fourRand(2,cap-k*(2*n-3));
+    // Aritmetik hız dizisi: v_i=base+d*i. Uygun başlangıç ve farkları
+    // seçerek bütün araçların aynı yuvarlaklık kuralını sağlaması garantilenir.
+    const planKey=`${b}:${roundSpeeds}`;
+    let plans=speedPlanCache.get(planKey);
+    if(!plans){
+      plans=[];
+      for(let d=1;d<=Math.floor((max-min)/(n-1));d++){
+        for(let base=min;base<=max-d*(n-1);base++){
+          if(Array.from({length:n},(_,i)=>base+d*i).every(v=>(v%10===0)===roundSpeeds))plans.push([base,d]);
+        }
+      }
+      speedPlanCache.set(planKey,plans);
+    }
+    const [base,d]=choose(plans);
+    // x_i=d*(t*i+k*i²) => her i>j için yetişme süresi t+k*(i+j).
+    // k 5'in katı olursa tüm sorular aynı mod 5 sınıfındadır.
+    const k=choose(range(1,Math.floor((cap-5)/(2*n-3))).filter(v=>v%5===0));
+    const t=choose(range(2,cap-k*(2*n-3)).filter(v=>(v%5===0)===roundAnswers));
     speeds=Array.from({length:n},(_,i)=>base+d*i);positions=Array.from({length:n},(_,i)=>d*(t*i+k*i*i));
     const all=[];for(let i=1;i<n;i++)for(let j=0;j<i;j++)all.push([i,j]);pairs=shuffled(all).slice(0,n===4?3:n);
   }
