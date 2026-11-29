@@ -2019,6 +2019,10 @@ function buildSolvableTarget(numbers, minTarget, maxTarget, requireMultiplyOrDiv
 }
 
 const GAME_DEFINITIONS = Object.freeze({
+  peak_route: Object.freeze({key:"peak_route",displayName:"ZİRVE ROTASI",roundDurationMs:600000,hundredStageDurationMs:90000,botFirstFiveTimingSeconds:[500, 600],botUnder1000TimingSeconds:[450, 600],botScoreTimingSeconds:Object.freeze({thousand:[100, 400],tenThousand:[40, 120],hundredThousand:[24, 90],million:[11, 60]}),infiniteDifficultyForStage:()=>"Standard"}),
+  zero_balance: Object.freeze({key:"zero_balance",displayName:"SIFIR DENGESİ",roundDurationMs:600000,hundredStageDurationMs:90000,botFirstFiveTimingSeconds:[500, 600],botUnder1000TimingSeconds:[480, 600],botScoreTimingSeconds:Object.freeze({thousand:[120, 450],tenThousand:[40, 320],hundredThousand:[24, 210],million:[18, 120]}),infiniteDifficultyForStage:()=>"Standard"}),
+  number_machine: Object.freeze({key:"number_machine",displayName:"SAYI MAKİNESİ",roundDurationMs:300000,hundredStageDurationMs:90000,botFirstFiveTimingSeconds:[240, 300],botUnder1000TimingSeconds:[200, 300],botScoreTimingSeconds:Object.freeze({thousand:[80, 200],tenThousand:[30, 110],hundredThousand:[12, 70],million:[6, 50]}),infiniteDifficultyForStage:()=>"Standard"}),
+  shape_logic: Object.freeze({key:"shape_logic",displayName:"ŞEKİL MANTIĞI",roundDurationMs:300000,hundredStageDurationMs:90000,botFirstFiveTimingSeconds:[240, 300],botUnder1000TimingSeconds:[200, 300],botScoreTimingSeconds:Object.freeze({thousand:[80, 200],tenThousand:[20, 90],hundredThousand:[10, 60],million:[4, 48]}),infiniteDifficultyForStage:()=>"Standard"}),
   coordinate_route: Object.freeze({key:"coordinate_route", displayName:"KOORDİNAT ROTASI", roundDurationMs:300_000,hundredStageDurationMs:90_000,botFirstFiveTimingSeconds:[240,300],botUnder1000TimingSeconds:[200,300],botScoreTimingSeconds:Object.freeze({million:[10,65],hundredThousand:[30,75],tenThousand:[50,100],thousand:[120,200]}),infiniteDifficultyForStage:()=>"Standard"}),
   fixed_chain: Object.freeze({key:"fixed_chain", displayName:"İŞLEM ZİNCİRİ", roundDurationMs:300_000,hundredStageDurationMs:90_000,botScoreTimingSeconds:Object.freeze({million70:[4,24],million30:[4,40],hundredThousand:[6,36],tenThousand:[8,48],thousand:[16,120]}),infiniteDifficultyForStage:()=>"Standard"}),
   water_balance: Object.freeze({key:"water_balance", displayName:"SU DENGESİ", roundDurationMs:300_000,hundredStageDurationMs:90_000,botFirstFiveTimingSeconds:[240,300],botUnder1000TimingSeconds:[200,300],botScoreTimingSeconds:Object.freeze({million:[5,40],hundredThousand:[16,120],tenThousand:[30,150],thousand:[80,200]}),infiniteDifficultyForStage:()=>"Standard"}),
@@ -4762,6 +4766,7 @@ function tournamentBotSyntheticScoreForStage(stageValue) {
 }
 
 function createTournamentBotPlan(gameKey, stageValue) {
+  if(normalizeBaseGameKey(gameKey)==="shape_logic")return shapeWrongPlan({},stageValue);
   const config = gameDefinition(gameKey);
   const absoluteMaxMs = Math.max(
     BOT_MIN_FINISH_MS,
@@ -5101,6 +5106,7 @@ function createGameAwareBotPlan(gameKey, difficulty, finishProfile = {}, botCont
   }
 
   if (baseGameKey === "number_route") return routeBotPlan(finishProfile,botContext);
+  if (baseGameKey === "shape_logic") return shapeWrongPlan(finishProfile,botContext==="tournament"?1:null);
   if (baseGameKey === "digit_attack" && botContext === "two_player") {
     return createDigitAttackTwoPlayerBotPlan(config, finishProfile);
   }
@@ -9055,7 +9061,7 @@ function validateSetsAnswer(puzzle,answer={}) {
 }
 
 // Dört yeni oyun: aynı oyun motoru, ayrı puzzle/cevap kodlaması.
-function fourGame(key) { return ['coordinate_route','fixed_chain','water_balance','speed_race'].includes(key); }
+function fourGame(key) { return ['coordinate_route','fixed_chain','water_balance','speed_race','shape_logic','number_machine','zero_balance','peak_route'].includes(key); }
 function fourRand(a,b) { return secureRandomInt(a,b+1); }
 function fourPuzzle(key,stage,target,numbers) { return {gameKey:key,difficulty:'Standard',target,numbers:[stage,...numbers],initialGrid:[],...(stage>0?{infiniteStage:stage}:{})}; }
 function fourBand(s) { return s===0?1:Math.min(6,Math.floor((s-1)/20)); }
@@ -9148,6 +9154,48 @@ function validateFourAnswer(p,a) {
   }return false;
 }
 
+// Şekil Mantığı, Sayı Makinesi, Sıfır Dengesi, Zirve Rotası.
+// Soru verisi çözüm anahtarı taşımaz; cevaplar her seferinde hesaplanır.
+function logicMod(a,n){return ((a%n)+n)%n;}
+function logicBits(m){let v=0;while(m){v+=m&1;m>>>=1;}return v;}
+function logicShape(kind,sectors,mask){return kind*4096+sectors*256+mask;}
+function logicDecode(code){return [Math.floor(code/4096),Math.floor(code/256)%16,code%256];}
+function logicShapeValid(code){if(!Number.isInteger(code)||code<0)return false;const [k,n,m]=logicDecode(code);return k>=0&&k<=6&&(k===3?n>=3&&n<=6:n===[3,4,5,0,4,6,8][k])&&m<(1<<n);}
+function logicMakeShape(k){const n=k===3?fourRand(3,6):[3,4,5,0,4,6,8][k];return logicShape(k,n,0);}
+function logicCap(s){return s>120?8:s>100?6:s>80?5:3;}
+function logicRules(s,type,group){const r=[];if(type===1||group===0){for(let d=1;d<=3;d++){r.push([0,d,0],[0,-d,0]);}for(let d=type===1?2:1;d<=(type===1?4:3);d++){r.push([1,1,d]);if(type===2)r.push([1,1,-d]);}for(let a=2;a<= (type===1?logicCap(s):3);a++)r.push([1,a,0]);}if(type===1){for(let a=2;a<=logicCap(s);a++)for(let b=1;b<=Math.min(a===2&&s<=80?2:a-1,s<=80?2:7);b++)r.push([1,a,b],[1,a,-b]);}else if(group===1){r.push([1,2,1],[1,2,-1],[1,3,2],[1,3,-2]);}return r;}
+function logicApply(code,rule){const [k,n,m]=logicDecode(code),[t,a,b]=rule,limit=(1<<n)-1;if(t===0){const d=logicMod(a,n);return logicShape(k,n,((m<<d)|(m>>(n-d)))&limit);}return logicShape(k,n,(1<<logicMod(a*logicBits(m)+b,n))-1);}
+function logicPredict(seq,s,type,group){const out=new Set();for(const rule of logicRules(s,type,group)){if(seq.slice(1).every((x,i)=>logicApply(seq[i],rule)===x))out.add(logicApply(seq.at(-1),rule));}return out.size===1?[...out][0]:null;}
+function logicAnswer(n){const [s,type,count,period,group]=n;const items=n.slice(5,5+count*2),options=n.slice(5+count*2);if(options.length!==5||new Set(options).size!==5||!options.every(logicShapeValid))return -1;let answer;if(type===3){const [k,m]=logicDecode(items[0]);let sum=0;for(let i=0;i<items.length;i+=2)sum+=logicBits(logicDecode(items[i])[2])*(items[i+1]-10);answer=logicShape(k,m,(1<<logicMod(sum,m))-1);}else{const seq=items.filter((_,i)=>i%2===0).filter((_,i)=>i%period===count%period);answer=logicPredict(seq,s,type,group);}return options.indexOf(answer);}
+function logicPuzzle(s=0){const type=s>0&&s<=60?(s<=20?1:s<=40?3:2):fourRand(1,3);const group=type===2?(fourRand(1,100)<=70?0:1):0;
+  for(;;){let shapes,items=[],answer,count,period=1;
+    if(type===3){count=s>120?9:s>100?7:s>80?5:3;const cap=s>120?10:s>100?6:s>80?4:3;const base=logicMakeShape(fourRand(0,6)),[k,n]=logicDecode(base);shapes=[base];let sum=0,has=false;for(let i=0;i<count;i++){const v=fourRand(0,n-1),c=fourRand(1,cap)*(i&&fourRand(0,1)?-1:1);has||=Math.abs(c)>1;items.push(logicShape(k,n,(1<<v)-1),c+10);sum+=v*c;}if(!has||new Set(items.filter((_,i)=>i%2===0)).size<3)continue;answer=logicShape(k,n,(1<<logicMod(sum,n))-1);
+    }else{period=type===1?1:s>120?6:s>100?5:s>80?4:fourRand(2,3);count=type===1?3:period===2?fourRand(7,8)-1:period===3?fourRand(10,12)-1:period===4?fourRand(13,15)-1:period===5?fourRand(16,19)-1:fourRand(19,23)-1;
+      shapes=shuffled([0,1,2,3,4,5,6]).slice(0,period).map(logicMakeShape);let ok=true;const seqs=[];
+      for(let j=0;j<period;j++){const [k,n]=logicDecode(shapes[j]),rules=logicRules(s,type,group),choices=[];
+        for(const rule of rules){const masks=rule[0]===0?Array.from({length:(1<<n)-2},(_,i)=>i+1):Array.from({length:n-1},(_,i)=>(1<<(i+1))-1);for(const mask of masks){let code=logicShape(k,n,mask),valid=true;const seq=[];for(let i=j;i<=count;i+=period){seq.push(code);const next=logicApply(code,rule);if(next===code&&i+period<=count){valid=false;break;}code=next;}if(valid&&(j!==count%period||logicPredict(seq.slice(0,-1),s,type,group)===seq.at(-1)))choices.push(seq);}}
+        if(!choices.length){ok=false;break;}seqs.push(choices[fourRand(0,choices.length-1)]);}
+
+      if(!ok)continue;for(let i=0;i<count;i++)items.push(seqs[i%period][Math.floor(i/period)],11);const seq=seqs[count%period];answer=seq.at(-1);if(logicPredict(seq.slice(0,-1),s,type,group)!==answer)continue;
+    }
+    const [ak,an]=logicDecode(answer),options=[answer];const candidates=[];for(const base of shapes){const [k,n]=logicDecode(base);for(let m=0;m<(1<<n);m++){const code=logicShape(k,n,m);if(code!==answer)candidates.push(code);}}
+    if(type===2){const other=shuffled(candidates.filter(c=>logicDecode(c)[0]!==ak));options.push(...other.slice(0,Math.min(2,other.length)));}
+    for(const c of shuffled(candidates)){if(options.length===5)break;if(!options.includes(c))options.push(c);}const p=fourPuzzle('shape_logic',s,1,[type,count,period,group,...items,...shuffled(options)]);if(logicAnswer(p.numbers)>=0)return p;
+  }
+}
+function machineConfig(s){const b=fourBand(s);return [[1,9,5,10,150],[2,9,5,10,150],[3,15,5,10,150],[4,20,5,10,150],[5,30,10,20,300],[5,40,15,30,400],[6,50,20,40,500]][b];}
+function machinePuzzle(s=0){const [count,max,kmax,bmax,cap]=machineConfig(s),data=[],used=new Set();while(data.length<count*5){const k=fourRand(2,kmax),b=fourRand(1,bmax)*(fourRand(0,1)?1:-1);if(used.has(`${k}:${b}`))continue;const eligible=Array.from({length:max},(_,i)=>i+1).filter(x=>k*x+b>=0&&k*x+b<cap);if(eligible.length<3)continue;const [x,y,z]=shuffled(eligible);used.add(`${k}:${b}`);data.push(x,k*x+b,y,k*y+b,z);}return fourPuzzle('number_machine',s,count,data);}
+function machineAnswer(n,i){const [x,a,y,b,z]=n.slice(1+i*5,6+i*5);return a+(b-a)*(z-x)/(y-x);}
+function zeroSize(s){return s===0?5:s<=20?3:s<=40?4:s<=60?5:s<=80?6:s<=100?7:8;}
+function zeroMax(s){return s===0||s<=60?20:s<=80?30:s<=100?40:50;}
+function zeroValid(g,k,max){if(g.length!==k*k||!g.every(v=>Number.isSafeInteger(v)&&v>0))return false;for(let r=0;r<k;r++){const row=g.slice(r*k,(r+1)*k),col=g.filter((_,i)=>i%k===r);if(new Set(row).size!==k||new Set(col).size!==k||row[0]!==row.slice(1).reduce((a,b)=>a+b,0)||col[0]!==col.slice(1).reduce((a,b)=>a+b,0))return false;}return g.every((v,i)=>i<k||i%k===0||v<=max);}
+function zeroPuzzle(s=0){const k=zeroSize(s),max=zeroMax(s),fixed=k===5?8:Math.floor(k*k/3);for(;;){const g=Array(k*k).fill(0);for(let r=1;r<k;r++)for(let c=1;c<k;c++){const allowed=Array.from({length:max},(_,i)=>i+1).filter(v=>!g.slice(r*k,r*k+c).includes(v)&&!g.filter((_,i)=>i%k===c&&i<r*k).includes(v));g[r*k+c]=allowed[fourRand(0,allowed.length-1)];}for(let r=1;r<k;r++)g[r*k]=g.slice(r*k+1,(r+1)*k).reduce((a,b)=>a+b,0);for(let c=1;c<k;c++)g[c]=g.filter((_,i)=>i%k===c&&i>=k).reduce((a,b)=>a+b,0);g[0]=g.slice(1,k).reduce((a,b)=>a+b,0);if(!zeroValid(g,k,max))continue;const ids=new Set(shuffled(g.map((_,i)=>i)).slice(0,fixed));return fourPuzzle('zero_balance',s,k,[...g.map((v,i)=>ids.has(i)?v:0),...shuffled(g.filter((_,i)=>!ids.has(i)))]);}}
+function peakConfig(s){return [[3,9],[4,9],[5,9],[6,15],[7,20],[8,30],[8,50]][s===0?2:fourBand(s)];}
+function peakPuzzle(s=0){const [k,max]=peakConfig(s);return fourPuzzle('peak_route',s,k,[fourRand(1,9),...Array.from({length:k*k},()=>fourRand(1,max))]);}
+function peakBest(n,k){let dp=n.slice(2,2+k);for(let r=1;r<k;r++)dp=Array.from({length:k},(_,c)=>n[2+r*k+c]+Math.max(...dp.slice(Math.max(0,c-1),Math.min(k,c+2))));return Math.max(...dp)+n[1];}
+function validateNewAnswer(p,a){const g=a?.grid,n=p.numbers,k=p.target;if(!Array.isArray(g)||!g.every(Number.isSafeInteger))return false;switch(p.gameKey){case 'shape_logic':return g.length===1&&g[0]>=0&&g[0]===logicAnswer(n);case 'number_machine':return g.length===k&&g.every((v,i)=>v===machineAnswer(n,i));case 'zero_balance':{const fixed=n.slice(1,1+k*k),pool=n.slice(1+k*k);if(g.length!==pool.length||new Set(g).size!==g.length||g.some(v=>v<0||v>=pool.length))return false;let i=0;return zeroValid(fixed.map(v=>v||pool[g[i++]]),k,zeroMax(n[0]));}case 'peak_route':return g.length===k&&g.every((c,i)=>c>=0&&c<k&&(!i||Math.abs(c-g[i-1])<=1))&&g.reduce((a,c,i)=>a+n[2+(k-1-i)*k+c],n[1])===peakBest(n,k);default:return false;}}
+function shapeWrongPlan(raw,stage=null){const p=normalizeTwoPlayerFinishProfile(raw),s=stage===null?p.generalScore:tournamentBotSyntheticScoreForStage(stage),first=stage===null&&p.botGameCount<5;const chance=first||s<1000?4000:s<10000?3000:s<100000?2000:s<1000000?1200:600;const range=first?[240,300]:botScoreTimingRangeSeconds(gameDefinition('shape_logic'),s);const time=secureBotFinishMsFromSecondRange(range,299999);const roll=secureRandomInt(0,10000);if(roll<chance)return {finishMs:time,leaveMs:null,forcedLoss:true,forcedLossReason:'bot_wrong_answer'};if(stage===null&&roll<chance+560)return {finishMs:null,leaveMs:secureRandomInt(0,120)*1000};if(stage===null&&roll<chance+1630)return {finishMs:null,leaveMs:null};return {finishMs:time,leaveMs:null};}
+
 function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
   const stage = Math.max(1, Math.floor(Number(stageValue || 1)));
   switch (normalizeBaseGameKey(gameKey)) {
@@ -9160,6 +9208,10 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
     case "dual_pyramid": return generateInfiniteDualPyramidPuzzle(stage);
     case "next_number": return generateInfiniteNextNumberPuzzle(stage);
     case "number_route": return generateRoutePuzzle(true);
+    case "shape_logic": return logicPuzzle(stage);
+    case "number_machine": return machinePuzzle(stage);
+    case "zero_balance": return zeroPuzzle(stage);
+    case "peak_route": return peakPuzzle(stage);
     case "coordinate_route": return coordinatePuzzle(stage);
     case "fixed_chain": return chainPuzzle(stage);
     case "water_balance": return waterPuzzle(stage);
@@ -9184,6 +9236,10 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
 }
 
 const GAME_HANDLERS = Object.freeze({
+  peak_route: Object.freeze({key:"peak_route",createPuzzle:()=>peakPuzzle(),validateAnswer:validateNewAnswer}),
+  zero_balance: Object.freeze({key:"zero_balance",createPuzzle:()=>zeroPuzzle(),validateAnswer:validateNewAnswer}),
+  number_machine: Object.freeze({key:"number_machine",createPuzzle:()=>machinePuzzle(),validateAnswer:validateNewAnswer}),
+  shape_logic: Object.freeze({key:"shape_logic",createPuzzle:()=>logicPuzzle(),validateAnswer:validateNewAnswer}),
   coordinate_route: Object.freeze({key:"coordinate_route",createPuzzle:()=>coordinatePuzzle(),validateAnswer:validateFourAnswer}),
   fixed_chain: Object.freeze({key:"fixed_chain",createPuzzle:()=>chainPuzzle(),validateAnswer:validateFourAnswer}),
   water_balance: Object.freeze({key:"water_balance",createPuzzle:()=>waterPuzzle(),validateAnswer:validateFourAnswer}),
@@ -13588,14 +13644,16 @@ function scheduleRealtimeRound(room, prepareMs = 3_000) {
   const botParticipant = roomParticipants(room).find((participant) => participant.isBot);
   room.activeBotPlan = null;
   if (botParticipant) {
-    const botPlan = createGameAwareBotPlan(
-      room.gameKey,
-      room.difficulty,
-      room.botFinishProfile || {},
-      String(room.gameKey || "").endsWith("_tournament") ? "tournament" : "two_player"
-    );
+    const botPlan = normalizeBaseGameKey(room.gameKey)==="shape_logic" && String(room.gameKey || "").endsWith("_tournament")
+      ? shapeWrongPlan({},roomParticipants(room).find(p=>!p.isBot)?.tournamentStage || 1)
+      : createGameAwareBotPlan(
+          room.gameKey,
+          room.difficulty,
+          room.botFinishProfile || {},
+          String(room.gameKey || "").endsWith("_tournament") ? "tournament" : "two_player"
+        );
     room.activeBotPlan = botPlan;
-    if(normalizeBaseGameKey(room.gameKey)==="number_route" && botPlan.finishMs==null && botPlan.leaveMs==null)return;
+    if(["number_route","shape_logic"].includes(normalizeBaseGameKey(room.gameKey)) && botPlan.finishMs==null && botPlan.leaveMs==null)return;
     const botLeaveMs = botPlanTimeMs(botPlan.leaveMs);
     const botElapsedMs = botLeaveMs !== null
       ? Math.min(botLeaveMs, Math.max(1, roundLimitMs - 1))
@@ -13611,7 +13669,7 @@ function scheduleRealtimeRound(room, prepareMs = 3_000) {
         registerRealtimeRoundLoss(
           room, botParticipant,
           botElapsedMs,
-          botPlan.forcedLoss === true ? "bot_three_mistakes" : "bot_wrong_route"
+          botPlan.forcedLoss === true ? (botPlan.forcedLossReason || "bot_three_mistakes") : "bot_wrong_route"
         );
       } else {
         // 729/Rakam Avı dahil ilk-bitiren botu kendi planlanmış finishMs anında tamamlar.
@@ -14950,7 +15008,7 @@ io.on("connection", (socket) => {
         table.puzzles,
         identity.twoPlayerFinishProfile
       );
-      if (isFirstFinishRaceGameKey(table.gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race"].includes(normalizeBaseGameKey(table.gameKey))) {
+      if (isFirstFinishRaceGameKey(table.gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race", "shape_logic", "number_machine", "zero_balance", "peak_route"].includes(normalizeBaseGameKey(table.gameKey))) {
         try {
           await incrementAdaptiveBotTimingGame(identity.player.id, table.gameKey);
         } catch (error) {
@@ -15078,7 +15136,7 @@ io.on("connection", (socket) => {
           listingId: botTable.listingId,
         };
         room.lobbyBotReservationConsumed = false;
-        if (isFirstFinishRaceGameKey(gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race"].includes(normalizeBaseGameKey(gameKey))) {
+        if (isFirstFinishRaceGameKey(gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race", "shape_logic", "number_machine", "zero_balance", "peak_route"].includes(normalizeBaseGameKey(gameKey))) {
           try {
             await incrementAdaptiveBotTimingGame(player.id, gameKey);
           } catch (error) {
