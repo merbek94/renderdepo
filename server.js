@@ -2019,6 +2019,9 @@ function buildSolvableTarget(numbers, minTarget, maxTarget, requireMultiplyOrDiv
 }
 
 const GAME_DEFINITIONS = Object.freeze({
+  total_profit: Object.freeze({key:"total_profit",displayName:"TOPLAM KÂR",roundDurationMs:300000,hundredStageDurationMs:300000,botFirstFiveTimingSeconds:[240,300],botUnder1000TimingSeconds:[200, 300],botScoreTimingSeconds:Object.freeze({thousand:[60, 200],tenThousand:[36, 120],hundredThousand:[12, 60],million:[3, 40]}),infiniteDifficultyForStage:()=>"Standard"}),
+  password_hunt: Object.freeze({key:"password_hunt",displayName:"ŞİFRE AVI",roundDurationMs:300000,hundredStageDurationMs:300000,botFirstFiveTimingSeconds:[240,300],botUnder1000TimingSeconds:[200, 300],botScoreTimingSeconds:Object.freeze({thousand:[80, 200],tenThousand:[30, 140],hundredThousand:[8, 50],million:[8, 50]}),infiniteDifficultyForStage:()=>"Standard"}),
+  prime_balloons: Object.freeze({key:"prime_balloons",displayName:"ASAL SAYI BALONLARI",roundDurationMs:300000,hundredStageDurationMs:300000,botFirstFiveTimingSeconds:[240,300],botUnder1000TimingSeconds:[200, 300],botScoreTimingSeconds:Object.freeze({thousand:[60, 200],tenThousand:[40, 140],hundredThousand:[24, 90],million:[8, 60]}),infiniteDifficultyForStage:()=>"Standard"}),
   peak_route: Object.freeze({key:"peak_route",displayName:"ZİRVE ROTASI",roundDurationMs:600000,hundredStageDurationMs:90000,botFirstFiveTimingSeconds:[500, 600],botUnder1000TimingSeconds:[450, 600],botScoreTimingSeconds:Object.freeze({thousand:[100, 400],tenThousand:[40, 120],hundredThousand:[24, 90],million:[11, 60]}),infiniteDifficultyForStage:()=>"Standard"}),
   zero_balance: Object.freeze({key:"zero_balance",displayName:"SIFIR DENGESİ",roundDurationMs:600000,hundredStageDurationMs:90000,botFirstFiveTimingSeconds:[500, 600],botUnder1000TimingSeconds:[480, 600],botScoreTimingSeconds:Object.freeze({thousand:[120, 450],tenThousand:[60, 390],hundredThousand:[45, 270],million:[35, 180]}),infiniteDifficultyForStage:()=>"Standard"}),
   number_machine: Object.freeze({key:"number_machine",displayName:"SAYI MAKİNESİ",roundDurationMs:300000,hundredStageDurationMs:90000,botFirstFiveTimingSeconds:[240, 300],botUnder1000TimingSeconds:[200, 300],botScoreTimingSeconds:Object.freeze({thousand:[80, 200],tenThousand:[30, 110],hundredThousand:[12, 70],million:[6, 50]}),infiniteDifficultyForStage:()=>"Standard"}),
@@ -9061,7 +9064,7 @@ function validateSetsAnswer(puzzle,answer={}) {
 }
 
 // Dört yeni oyun: aynı oyun motoru, ayrı puzzle/cevap kodlaması.
-function fourGame(key) { return ['coordinate_route','fixed_chain','water_balance','speed_race','shape_logic','number_machine','zero_balance','peak_route'].includes(key); }
+function fourGame(key) { return ['coordinate_route','fixed_chain','water_balance','speed_race','shape_logic','number_machine','zero_balance','peak_route','total_profit','password_hunt','prime_balloons'].includes(key); }
 function fourRand(a,b) { return secureRandomInt(a,b+1); }
 function fourPuzzle(key,stage,target,numbers) { return {gameKey:key,difficulty:'Standard',target,numbers:[stage,...numbers],initialGrid:[],...(stage>0?{infiniteStage:stage}:{})}; }
 function fourBand(s) { return s===0?1:Math.min(6,Math.floor((s-1)/20)); }
@@ -9208,6 +9211,9 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
     case "dual_pyramid": return generateInfiniteDualPyramidPuzzle(stage);
     case "next_number": return generateInfiniteNextNumberPuzzle(stage);
     case "number_route": return generateRoutePuzzle(true);
+    case "total_profit": return profitPuzzle(stage);
+    case "password_hunt": return passwordPuzzle(stage);
+    case "prime_balloons": return primePuzzle(stage);
     case "shape_logic": return logicPuzzle(stage);
     case "number_machine": return machinePuzzle(stage);
     case "zero_balance": return zeroPuzzle(stage);
@@ -9235,7 +9241,35 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
   }
 }
 
+// Toplam Kâr, Şifre Avı ve Asal Sayı Balonları — game-specific codecs.
+const TRIO_PRODUCT_COUNT=80;
+function profitGcd(a,b){while(b){const r=a%b;a=b;b=r;}return a;}
+function profitPuzzle(s=0){
+  const count=[1,2,3,4,5,6,8][fourBand(s)],ids=shuffled(Array.from({length:TRIO_PRODUCT_COUNT},(_,i)=>i)).slice(0,count),n=[];
+  for(const id of ids){const roll=fourRand(1,100);let price;
+    if(roll<=50)price=fourRand(1,9)*(fourRand(0,1)?10:100);
+    else if(roll<=80)price=fourRand(1,19)*(fourRand(0,1)?5:50);
+    else price=fourRand(1,100);
+    const unit=100/profitGcd(price,100),rate=unit*fourRand(1,100/unit);n.push(id,price,rate);
+  }return fourPuzzle('total_profit',s,1,n);
+}
+function passwordPuzzle(s=0){const count=[2,3,4,5,6,7,8][fourBand(s)]+(s===0?1:0);return fourPuzzle('password_hunt',s,count,Array.from({length:count},()=>fourRand(0,9)));}
+function primePuzzle(s=0){return fourPuzzle('prime_balloons',s,50,[fourRand(1,1000000)]);}
+function primeNumber(n){if(n<2)return false;for(let d=2;d*d<=n;d++)if(n%d===0)return false;return true;}
+const primePools=new Map();
+function primePool(max,prime){const key=`${max}:${prime}`;if(!primePools.has(key))primePools.set(key,Array.from({length:max-1},(_,i)=>i+1).filter(v=>primeNumber(v)===prime));return primePools.get(key);}
+function primeHash(seed,index,salt){return ((seed*48271+(index+1)*104729+salt*69621)%2147483647*48271)%2147483647;}
+function primeMax(s){return [20,50,100,300,500,1000,2000][fourBand(s)];}
+function primeIsHit(p,id){return id%2===primeHash(p.numbers[1],Math.floor(id/2),1)%2;}
+function primeBalloonValue(p,id){const pool=primePool(primeMax(p.numbers[0]),primeIsHit(p,id));return pool[primeHash(p.numbers[1],id,2)%pool.length];}
+function primeHitResult(p,g){if(!Array.isArray(g)||g.length>52||new Set(g).size!==g.length)return null;let correct=0,wrong=0;const duration=Math.max(60,301-Math.max(1,p.numbers[0]))*1000;const maxId=2*Math.ceil(duration/650);for(const id of g){if(!Number.isSafeInteger(id)||id<0||id>=maxId||correct>=50||wrong>=3)return null;if(primeIsHit(p,id))correct++;else wrong++;}return {correct,wrong,terminal:correct===50||wrong===3};}
+function primeHitsAvailable(grid,elapsed){return Array.isArray(grid)&&grid.every(id=>Number.isSafeInteger(id)&&Math.floor(id/2)*650<=elapsed+500);}
+function validateTrioAnswer(p,a){const g=a?.grid,n=p.numbers;if(!Array.isArray(g)||!g.every(Number.isSafeInteger))return false;switch(p.gameKey){case 'total_profit':{let total=0;for(let i=1;i<n.length;i+=3)total+=n[i+1]*n[i+2]/100;return g.length===1&&g[0]===total;}case 'password_hunt':return g.length===1&&g[0]===Number(n.slice(1).join(''));case 'prime_balloons':return primeHitResult(p,g)?.terminal===true;default:return false;}}
+
 const GAME_HANDLERS = Object.freeze({
+  total_profit: Object.freeze({key:"total_profit",createPuzzle:()=>profitPuzzle(),validateAnswer:validateTrioAnswer}),
+  password_hunt: Object.freeze({key:"password_hunt",createPuzzle:()=>passwordPuzzle(),validateAnswer:validateTrioAnswer}),
+  prime_balloons: Object.freeze({key:"prime_balloons",createPuzzle:()=>primePuzzle(),validateAnswer:validateTrioAnswer,isWinningAnswer:(p,a)=>validateTrioAnswer(p,a)&&primeHitResult(p,a.grid).correct===50}),
   peak_route: Object.freeze({key:"peak_route",createPuzzle:()=>peakPuzzle(),validateAnswer:validateNewAnswer}),
   zero_balance: Object.freeze({key:"zero_balance",createPuzzle:()=>zeroPuzzle(),validateAnswer:validateNewAnswer}),
   number_machine: Object.freeze({key:"number_machine",createPuzzle:()=>machinePuzzle(),validateAnswer:validateNewAnswer}),
@@ -11326,6 +11360,9 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
     } else if (!validateChallengeAnswer(challenge.puzzle, req.body.numberSlots, req.body.operators, req.body.answer)) {
       const error = new Error("Oyun sonucu sunucuda doğrulanamadı."); error.statusCode = 422; throw error;
     }
+    if(gameKey==="prime_balloons"&&!primeHitsAvailable(req.body?.answer?.grid,botGameplayElapsedMs(challenge.result?.plan||{},elapsedServerMs))){
+      const error=new Error("Henüz oluşmamış balon seçimi.");error.statusCode=422;throw error;
+    }
     let answerWon;
     if (replayedMergeState) {
       answerWon = (challenge.mode === "two_player_bot" || challenge.mode === "tournament_bot")
@@ -11349,7 +11386,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
     if (digitHuntInfiniteSingleRun) answerWon = true;
     const wrongAnswerReason = gameKey === "shortest_path"
       ? "wrong_route"
-      : ["digit_attack","number_route"].includes(gameKey) ? "three_mistakes" : "wrong_answer";
+      : ["digit_attack","number_route","prime_balloons"].includes(gameKey) ? "three_mistakes" : "wrong_answer";
 
     let won = null;
     let outcomeReason = null;
@@ -15008,7 +15045,7 @@ io.on("connection", (socket) => {
         table.puzzles,
         identity.twoPlayerFinishProfile
       );
-      if (isFirstFinishRaceGameKey(table.gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race", "shape_logic", "number_machine", "zero_balance", "peak_route"].includes(normalizeBaseGameKey(table.gameKey))) {
+      if (isFirstFinishRaceGameKey(table.gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race", "shape_logic", "number_machine", "zero_balance", "peak_route", "total_profit", "password_hunt", "prime_balloons"].includes(normalizeBaseGameKey(table.gameKey))) {
         try {
           await incrementAdaptiveBotTimingGame(identity.player.id, table.gameKey);
         } catch (error) {
@@ -15136,7 +15173,7 @@ io.on("connection", (socket) => {
           listingId: botTable.listingId,
         };
         room.lobbyBotReservationConsumed = false;
-        if (isFirstFinishRaceGameKey(gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race", "shape_logic", "number_machine", "zero_balance", "peak_route"].includes(normalizeBaseGameKey(gameKey))) {
+        if (isFirstFinishRaceGameKey(gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race", "shape_logic", "number_machine", "zero_balance", "peak_route", "total_profit", "password_hunt", "prime_balloons"].includes(normalizeBaseGameKey(gameKey))) {
           try {
             await incrementAdaptiveBotTimingGame(player.id, gameKey);
           } catch (error) {
@@ -16072,6 +16109,9 @@ io.on("connection", (socket) => {
       }
 
       const elapsedMs = Math.max(1, Date.now() - Number(room.startsAtMillis || room.createdAt));
+      if(baseGameKey==="prime_balloons"&&!primeHitsAvailable(payload.answer?.grid,elapsedMs)){
+        socket.emit("match_error",{code:"INVALID_SOLUTION",message:"Henüz oluşmamış balon seçimi."});return;
+      }
       let winningAnswer = checkpointState
         ? (baseGameKey === "merge_5120"
             ? merge5120StateReached729(checkpointState)
@@ -16088,7 +16128,7 @@ io.on("connection", (socket) => {
           participant,
           elapsedMs,
           normalizeBaseGameKey(room.gameKey) === "shortest_path" ? "wrong_route" :
-            ["digit_attack","number_route"].includes(normalizeBaseGameKey(room.gameKey)) ? "three_mistakes" : "wrong_answer"
+            ["digit_attack","number_route","prime_balloons"].includes(normalizeBaseGameKey(room.gameKey)) ? "three_mistakes" : "wrong_answer"
         );
       }
     }
