@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v45-four-games-ui";
+const SERVER_BUILD_ID = "shared-game-flow-v46-prime-single-pop";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -9254,16 +9254,21 @@ function profitPuzzle(s=0){
   }return fourPuzzle('total_profit',s,1,n);
 }
 function passwordPuzzle(s=0){const count=[2,3,4,5,6,7,8][fourBand(s)]+(s===0?1:0);return fourPuzzle('password_hunt',s,count,Array.from({length:count},()=>fourRand(0,9)));}
-function primePuzzle(s=0){return fourPuzzle('prime_balloons',s,50,[fourRand(1,1000000)]);}
+function primePuzzle(s=0){return fourPuzzle('prime_balloons',s,50,[fourRand(1,1000000),2]);}
 function primeNumber(n){if(n<2)return false;for(let d=2;d*d<=n;d++)if(n%d===0)return false;return true;}
 const primePools=new Map();
 function primePool(max,prime){const key=`${max}:${prime}`;if(!primePools.has(key))primePools.set(key,Array.from({length:max-1},(_,i)=>i+1).filter(v=>primeNumber(v)===prime));return primePools.get(key);}
 function primeHash(seed,index,salt){return ((seed*48271+(index+1)*104729+salt*69621)%2147483647*48271)%2147483647;}
-function primeMax(s){return [20,50,100,300,500,1000,2000][fourBand(s)];}
+function primeMax(s,single=true){return (single?[20,50,100,200,300,400,500]:[20,50,100,300,500,1000,2000])[fourBand(s)];}
+function primeDuration(p){return Math.max(60,301-Math.max(1,p.numbers[0]))*1000;}
+function primeSingle(p){return p.numbers[2]===2;}
+function primeSpawnInterval(p){return Math.min(650,Math.floor((primeDuration(p)-7800)/100));}
+function primeMaxId(p){return primeSingle(p)?2*Math.floor(Math.ceil(primeDuration(p)/primeSpawnInterval(p))/2):2*Math.ceil(primeDuration(p)/650);}
+function primeBornAt(p,id){return primeSingle(p)?id*primeSpawnInterval(p):Math.floor(id/2)*650;}
 function primeIsHit(p,id){return id%2===primeHash(p.numbers[1],Math.floor(id/2),1)%2;}
-function primeBalloonValue(p,id){const pool=primePool(primeMax(p.numbers[0]),primeIsHit(p,id));return pool[primeHash(p.numbers[1],id,2)%pool.length];}
-function primeHitResult(p,g){if(!Array.isArray(g)||g.length>52||new Set(g).size!==g.length)return null;let correct=0,wrong=0;const duration=Math.max(60,301-Math.max(1,p.numbers[0]))*1000;const maxId=2*Math.ceil(duration/650);for(const id of g){if(!Number.isSafeInteger(id)||id<0||id>=maxId||correct>=50||wrong>=3)return null;if(primeIsHit(p,id))correct++;else wrong++;}return {correct,wrong,terminal:correct===50||wrong===3};}
-function primeHitsAvailable(grid,elapsed){return Array.isArray(grid)&&grid.every(id=>Number.isSafeInteger(id)&&Math.floor(id/2)*650<=elapsed+500);}
+function primeBalloonValue(p,id){const pool=primePool(primeMax(p.numbers[0],primeSingle(p)),primeIsHit(p,id));return pool[primeHash(p.numbers[1],id,2)%pool.length];}
+function primeHitResult(p,g){if(!Array.isArray(g)||g.length>52||new Set(g).size!==g.length)return null;let correct=0,wrong=0;const maxId=primeMaxId(p);for(const id of g){if(!Number.isSafeInteger(id)||id<0||id>=maxId||correct>=50||wrong>=3)return null;if(primeIsHit(p,id))correct++;else wrong++;}return {correct,wrong,terminal:correct===50||wrong===3};}
+function primeHitsAvailable(p,grid,elapsed){return Array.isArray(grid)&&grid.every(id=>Number.isSafeInteger(id)&&id>=0&&id<primeMaxId(p)&&primeBornAt(p,id)<=elapsed+500);}
 function validateTrioAnswer(p,a){const g=a?.grid,n=p.numbers;if(!Array.isArray(g)||!g.every(Number.isSafeInteger))return false;switch(p.gameKey){case 'total_profit':{let total=0;for(let i=1;i<n.length;i+=3)total+=n[i+1]*n[i+2]/100;return g.length===1&&g[0]===total;}case 'password_hunt':return g.length===1&&g[0]===Number(n.slice(1).join(''));case 'prime_balloons':return primeHitResult(p,g)?.terminal===true;default:return false;}}
 
 const GAME_HANDLERS = Object.freeze({
@@ -11360,7 +11365,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
     } else if (!validateChallengeAnswer(challenge.puzzle, req.body.numberSlots, req.body.operators, req.body.answer)) {
       const error = new Error("Oyun sonucu sunucuda doğrulanamadı."); error.statusCode = 422; throw error;
     }
-    if(gameKey==="prime_balloons"&&!primeHitsAvailable(req.body?.answer?.grid,botGameplayElapsedMs(challenge.result?.plan||{},elapsedServerMs))){
+    if(gameKey==="prime_balloons"&&!primeHitsAvailable(challenge.puzzle,req.body?.answer?.grid,botGameplayElapsedMs(challenge.result?.plan||{},elapsedServerMs))){
       const error=new Error("Henüz oluşmamış balon seçimi.");error.statusCode=422;throw error;
     }
     let answerWon;
@@ -16109,7 +16114,7 @@ io.on("connection", (socket) => {
       }
 
       const elapsedMs = Math.max(1, Date.now() - Number(room.startsAtMillis || room.createdAt));
-      if(baseGameKey==="prime_balloons"&&!primeHitsAvailable(payload.answer?.grid,elapsedMs)){
+      if(baseGameKey==="prime_balloons"&&!primeHitsAvailable(room.puzzle,payload.answer?.grid,elapsedMs)){
         socket.emit("match_error",{code:"INVALID_SOLUTION",message:"Henüz oluşmamış balon seçimi."});return;
       }
       let winningAnswer = checkpointState
