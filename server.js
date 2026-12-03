@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v47-ten-games";
+const SERVER_BUILD_ID = "shared-game-flow-v48-ten-games";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -4779,6 +4779,7 @@ function tournamentBotSyntheticScoreForStage(stageValue) {
 }
 
 function createTournamentBotPlan(gameKey, stageValue) {
+  if(normalizeBaseGameKey(gameKey)==="mine_field")return mineWrongPlan({},stageValue);
   if(normalizeBaseGameKey(gameKey)==="shape_logic")return shapeWrongPlan({},stageValue);
   const config = gameDefinition(gameKey);
   const absoluteMaxMs = Math.max(
@@ -5120,6 +5121,7 @@ function createGameAwareBotPlan(gameKey, difficulty, finishProfile = {}, botCont
 
   if (baseGameKey === "number_route") return routeBotPlan(finishProfile,botContext);
   if (baseGameKey === "shape_logic") return shapeWrongPlan(finishProfile,botContext==="tournament"?1:null);
+  if (baseGameKey === "mine_field") return mineWrongPlan(finishProfile,botContext==="tournament"?1:null,difficulty);
   if (baseGameKey === "digit_attack" && botContext === "two_player") {
     return createDigitAttackTwoPlayerBotPlan(config, finishProfile);
   }
@@ -9207,6 +9209,16 @@ function peakConfig(s){return [[3,9],[4,9],[5,9],[6,15],[7,20],[8,30],[8,50]][s=
 function peakPuzzle(s=0){const [k,max]=peakConfig(s);return fourPuzzle('peak_route',s,k,[fourRand(1,9),...Array.from({length:k*k},()=>fourRand(1,max))]);}
 function peakBest(n,k){let dp=n.slice(2,2+k);for(let r=1;r<k;r++)dp=Array.from({length:k},(_,c)=>n[2+r*k+c]+Math.max(...dp.slice(Math.max(0,c-1),Math.min(k,c+2))));return Math.max(...dp)+n[1];}
 function validateNewAnswer(p,a){const g=a?.grid,n=p.numbers,k=p.target;if(!Array.isArray(g)||!g.every(Number.isSafeInteger))return false;switch(p.gameKey){case 'shape_logic':return g.length===1&&g[0]>=0&&g[0]<=4&&logicAnswer(n)>=0;case 'number_machine':return g.length===k&&g.every((v,i)=>v===machineAnswer(n,i));case 'zero_balance':{const fixed=n.slice(1,1+k*k),pool=n.slice(1+k*k);if(g.length!==pool.length||new Set(g).size!==g.length||g.some(v=>v<0||v>=pool.length))return false;let i=0;return zeroValid(fixed.map(v=>v||pool[g[i++]]),k,zeroMax(n[0]));}case 'peak_route':return g.length===k&&g.every((c,i)=>c>=0&&c<k&&(!i||Math.abs(c-g[i-1])<=1))&&g.reduce((a,c,i)=>a+n[2+(k-1-i)*k+c],n[1])===peakBest(n,k);default:return false;}}
+function mineWrongChance(score,first){return first?5000:score<1000?4000:score<10000?3000:score<100000?2000:score<1000000?1500:1000;}
+function mineWrongPlan(raw,stage=null,difficulty="Standard"){
+  const p=normalizeTwoPlayerFinishProfile(raw),score=stage===null?p.generalScore:tournamentBotSyntheticScoreForStage(stage),first=stage===null&&p.botGameCount<5;
+  const chance=mineWrongChance(score,first),config=gameDefinition("mine_field"),range=first?config.botFirstFiveTimingSeconds:botScoreTimingRangeSeconds(config,score);
+  const roll=secureRandomInt(0,10000),time=secureBotFinishMsFromSecondRange(range,config.roundDurationMs-1);
+  if(roll<chance)return {finishMs:time,leaveMs:null,forcedLoss:true,forcedLossReason:"bot_three_mistakes"};
+  if(stage===null&&roll<chance+560)return {finishMs:null,leaveMs:secureRandomInt(0,120)*1000};
+  if(stage===null&&roll<chance+560+(difficulty==="Hard"?2530:1070))return {finishMs:null,leaveMs:null};
+  return {finishMs:time,leaveMs:null};
+}
 function shapeWrongPlan(raw,stage=null){const p=normalizeTwoPlayerFinishProfile(raw),s=stage===null?p.generalScore:tournamentBotSyntheticScoreForStage(stage),first=stage===null&&p.botGameCount<5;const chance=first||s<1000?4000:s<10000?3000:s<100000?2000:s<1000000?1200:600;const range=first?[240,300]:botScoreTimingRangeSeconds(gameDefinition('shape_logic'),s);const time=secureBotFinishMsFromSecondRange(range,299999);const roll=secureRandomInt(0,10000);if(roll<chance)return {finishMs:time,leaveMs:null,forcedLoss:true,forcedLossReason:'bot_wrong_answer'};if(stage===null&&roll<chance+560)return {finishMs:null,leaveMs:secureRandomInt(0,120)*1000};if(stage===null&&roll<chance+1630)return {finishMs:null,leaveMs:null};return {finishMs:time,leaveMs:null};}
 
 function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
@@ -9327,7 +9339,7 @@ function tenCross(a,b,c,d){const x=tenOrient(a,b,c),y=tenOrient(a,b,d),z=tenOrie
 function tenPlanar(points,edges){if(new Set(points.map(a=>a.join(','))).size!==points.length)return false;for(let i=0;i<edges.length;i++){const [a,b]=edges[i];if(points.some((v,j)=>j!==a&&j!==b&&tenOn(points[a],points[b],v)))return false;for(let j=0;j<i;j++){const [c,d]=edges[j];if(a===c||a===d||b===c||b===d)continue;if(tenCross(points[a],points[b],points[c],points[d]))return false;}}return true;}
 function tenKnot(s=0){const k=[8,10,12,14,16,18,20][tenBand(s)],edges=[];for(let i=0;i<k;i++)edges.push([i,(i+1)%k]);const circle=Array.from({length:k},(_,i)=>[Math.round(500+420*Math.cos(2*Math.PI*i/k)),Math.round(500+420*Math.sin(2*Math.PI*i/k))]);const chords=[];for(let a=0;a<k;a++)for(let b=a+2;b<k;b++)if(a!==0||b!==k-1)chords.push([a,b]);for(const chord of shuffled(chords)){if(edges.length>=2*k-3)break;if(tenPlanar(circle,[...edges,chord]))edges.push(chord);}let initial;do{initial=shuffled(circle);}while(tenPlanar(initial,edges));return fourPuzzle('knot_solver',s,k*2,[k,...initial.flat(),...edges.flat()]);}
 function tenMineNeighbors(id,w,h){const x=id%w,y=Math.floor(id/w),res=[];for(let r=Math.max(0,y-1);r<=Math.min(h-1,y+1);r++)for(let c=Math.max(0,x-1);c<=Math.min(w-1,x+1);c++)if(r*w+c!==id)res.push(r*w+c);return res;}
-function tenMine(s=0){const [w,h]=tenDims(s,'mine_field'),size=w*h,m=s===0||tenBand(s)===2?30:Math.floor(size/2),ids=shuffled(Array.from({length:size},(_,i)=>i)),mines=new Set(ids.slice(0,m)),safe=ids.slice(m);const near=ids.reduce((a,id)=>(a[id]=tenMineNeighbors(id,w,h),a),[]),clue=id=>near[id].filter(v=>mines.has(v)).length;
+function tenMine(s=0){const [w,h]=tenDims(s,'mine_field'),size=w*h,m=Math.floor(size/4),ids=shuffled(Array.from({length:size},(_,i)=>i)),mines=new Set(ids.slice(0,m)),safe=ids.slice(m);const near=ids.reduce((a,id)=>(a[id]=tenMineNeighbors(id,w,h),a),[]),clue=id=>near[id].filter(v=>mines.has(v)).length;
  const solvedByClues=(given)=>{const open=new Set(given),marked=new Set();let changed=true;while(changed){changed=false;for(const id of open){const unknown=near[id].filter(v=>!open.has(v)&&!marked.has(v)),remaining=clue(id)-near[id].filter(v=>marked.has(v)).length;if(!unknown.length)continue;if(remaining===0){for(const v of unknown)open.add(v);changed=true;}else if(remaining===unknown.length){for(const v of unknown)marked.add(v);changed=true;}}if(marked.size===m){for(const v of ids)if(!open.has(v)&&!marked.has(v)){open.add(v);changed=true;}}}return open.size===safe.length;};
  const given=new Set(safe);for(const id of shuffled(safe)){if(given.size<=2)break;given.delete(id);if(!solvedByClues(given))given.add(id);}
  if(given.size===safe.length)return tenMine(s);return fourPuzzle('mine_field',s,size,[w,h,...Array.from({length:size},(_,i)=>mines.has(i)?9:given.has(i)?clue(i)+10:clue(i))]);}
@@ -13777,8 +13789,8 @@ function scheduleRealtimeRound(room, prepareMs = 3_000) {
   const botParticipant = roomParticipants(room).find((participant) => participant.isBot);
   room.activeBotPlan = null;
   if (botParticipant) {
-    const botPlan = normalizeBaseGameKey(room.gameKey)==="shape_logic" && String(room.gameKey || "").endsWith("_tournament")
-      ? shapeWrongPlan({},roomParticipants(room).find(p=>!p.isBot)?.tournamentStage || 1)
+    const botPlan = ["shape_logic","mine_field"].includes(normalizeBaseGameKey(room.gameKey)) && String(room.gameKey || "").endsWith("_tournament")
+      ? (normalizeBaseGameKey(room.gameKey)==="mine_field"?mineWrongPlan:shapeWrongPlan)({},roomParticipants(room).find(p=>!p.isBot)?.tournamentStage || 1)
       : createGameAwareBotPlan(
           room.gameKey,
           room.difficulty,
@@ -13786,7 +13798,7 @@ function scheduleRealtimeRound(room, prepareMs = 3_000) {
           String(room.gameKey || "").endsWith("_tournament") ? "tournament" : "two_player"
         );
     room.activeBotPlan = botPlan;
-    if(["number_route","shape_logic"].includes(normalizeBaseGameKey(room.gameKey)) && botPlan.finishMs==null && botPlan.leaveMs==null)return;
+    if(["number_route","shape_logic","mine_field"].includes(normalizeBaseGameKey(room.gameKey)) && botPlan.finishMs==null && botPlan.leaveMs==null)return;
     const botLeaveMs = botPlanTimeMs(botPlan.leaveMs);
     const botElapsedMs = botLeaveMs !== null
       ? Math.min(botLeaveMs, Math.max(1, roundLimitMs - 1))
