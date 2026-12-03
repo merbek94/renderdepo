@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v48-ten-games";
+const SERVER_BUILD_ID = "shared-game-flow-v49-mine-four-directions";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -9349,44 +9349,80 @@ function tenOn(a,b,c){return tenOrient(a,b,c)===0&&c[0]>=Math.min(a[0],b[0])&&c[
 function tenCross(a,b,c,d){const x=tenOrient(a,b,c),y=tenOrient(a,b,d),z=tenOrient(c,d,a),w=tenOrient(c,d,b);return (x*y<0&&z*w<0)||tenOn(a,b,c)||tenOn(a,b,d)||tenOn(c,d,a)||tenOn(c,d,b);}
 function tenPlanar(points,edges){if(new Set(points.map(a=>a.join(','))).size!==points.length)return false;for(let i=0;i<edges.length;i++){const [a,b]=edges[i];if(points.some((v,j)=>j!==a&&j!==b&&tenOn(points[a],points[b],v)))return false;for(let j=0;j<i;j++){const [c,d]=edges[j];if(a===c||a===d||b===c||b===d)continue;if(tenCross(points[a],points[b],points[c],points[d]))return false;}}return true;}
 function tenKnot(s=0){const k=[8,10,12,14,16,18,20][tenBand(s)],edges=[];for(let i=0;i<k;i++)edges.push([i,(i+1)%k]);const circle=Array.from({length:k},(_,i)=>[Math.round(500+420*Math.cos(2*Math.PI*i/k)),Math.round(500+420*Math.sin(2*Math.PI*i/k))]);const chords=[];for(let a=0;a<k;a++)for(let b=a+2;b<k;b++)if(a!==0||b!==k-1)chords.push([a,b]);for(const chord of shuffled(chords)){if(edges.length>=2*k-3)break;if(tenPlanar(circle,[...edges,chord]))edges.push(chord);}let initial;do{initial=shuffled(circle);}while(tenPlanar(initial,edges));return fourPuzzle('knot_solver',s,k*2,[k,...initial.flat(),...edges.flat()]);}
-function tenMineNeighbors(id,w,h){const x=id%w,y=Math.floor(id/w),res=[];for(let r=Math.max(0,y-1);r<=Math.min(h-1,y+1);r++)for(let c=Math.max(0,x-1);c<=Math.min(w-1,x+1);c++)if(r*w+c!==id)res.push(r*w+c);return res;}
-// The fixed clue count is independent of mine count. A single mine layout defines every clue.
+// Four orthogonal neighbors only. A diagonal zero is useful because its own
+// orthogonal neighborhood covers the two intervening neighbors of a clue.
+function tenMineNeighbors(id,w,h){
+ const x=id%w,y=Math.floor(id/w),res=[];
+ if(y>0)res.push(id-w);if(y+1<h)res.push(id+w);
+ if(x>0)res.push(id-1);if(x+1<w)res.push(id+1);
+ return res;
+}
+// A proof from INITIAL clues only. No mine count, newly opened clues or hidden
+// information is used. All deductions must be forced by visible numbers.
+function tenMineDeduce(near,visible){
+ const known=new Int8Array(near.length); // 0 unknown, 1 safe, 2 mine
+ for(const [id] of visible)known[id]=1;
+ let changed=true;
+ while(changed){
+  changed=false;
+  for(const [id,clue] of visible){
+   let remaining=clue,unknown=[];
+   for(const v of near[id]){if(known[v]===2)remaining--;else if(known[v]===0)unknown.push(v);}
+   if(remaining<0||remaining>unknown.length)return null;
+   if(unknown.length&&(remaining===0||remaining===unknown.length)){
+    const type=remaining===0?1:2;
+    for(const v of unknown)known[v]=type;
+    changed=true;
+   }
+  }
+ }
+ return known.every(v=>v!==0)?known:null;
+}
 function tenMine(s=0){
- const [w,h]=tenDims(s,'mine_field'),size=w*h,fixedCount=Math.floor(size/4);
+ const [w,h]=tenDims(s,'mine_field'),size=w*h,minFixed=Math.floor(size*.30),maxFixed=Math.floor(size*.50);
  const ids=Array.from({length:size},(_,i)=>i),near=ids.map(id=>tenMineNeighbors(id,w,h));
  function tryLayout(mines){
   const safe=ids.filter(i=>!mines.has(i)),clues=near.map(ns=>ns.filter(v=>mines.has(v)).length);
-  const eligible=safe.filter(i=>clues[i]<=5);
-  if(eligible.length<fixedCount||safe.length<=fixedCount)return null;
-  // Only visible clues, including newly revealed safe cells, are used in this logical solver.
-  // Do not assume that the player knows the total number of mines.
-  function solvedByClues(given){
-   const open=new Set(given),marked=new Set();let changed=true;
-   while(changed){changed=false;for(const id of open){
-    const unknown=near[id].filter(v=>!open.has(v)&&!marked.has(v));
-    const remaining=clues[id]-near[id].filter(v=>marked.has(v)).length;
-    if(!unknown.length)continue;
-    if(remaining===0){for(const v of unknown)open.add(v);changed=true;}
-    else if(remaining===unknown.length){for(const v of unknown)marked.add(v);changed=true;}
-   }}
-   return open.size===safe.length;
+  if(safe.length<=minFixed||safe.length===size)return null;
+  const zeros=safe.filter(i=>clues[i]===0),zeroSet=new Set(zeros);
+  // For each positive clue, find a genuine zero certificate.
+  // Interior 3: one orthogonal zero. Interior 2: one diagonal zero.
+  // Interior 1: diagonal zero + a remaining orthogonal zero.
+  // Boundaries use the actual number of existing safe neighbors.
+  const support=new Map();
+  for(const id of safe){
+   if(clues[id]===0){support.set(id,[[]]);continue;}
+   const free=near[id].filter(i=>!mines.has(i));
+   if(!free.length){support.set(id,[[]]);continue;}
+   const diag=zeros.filter(z=>Math.abs(z%w-id%w)===1&&Math.abs(Math.floor(z/w)-Math.floor(id/w))===1);
+   const edge=near[id].filter(z=>zeroSet.has(z));
+   const covers=(zs)=>free.every(v=>zs.some(z=>z===v||near[z].includes(v)));
+   const choices=[];
+   if(free.length===1){for(const z of edge)if(covers([z]))choices.push([z]);}
+   if(free.length===2){for(const z of diag)if(covers([z]))choices.push([z]);}
+   if(free.length===3){for(const z of diag)for(const t of edge)if(covers([z,t]))choices.push([z,t]);}
+   if(choices.length)support.set(id,choices);
   }
-  const given=new Set(eligible);if(!solvedByClues(given))return null;
-  for(const id of shuffled(eligible)){if(given.size===fixedCount)break;given.delete(id);if(!solvedByClues(given))given.add(id);}
-  if(given.size!==fixedCount)return null;
-  return fourPuzzle('mine_field',s,size,[w,h,...ids.map(i=>mines.has(i)?9:given.has(i)?10+clues[i]:clues[i])]);
+  const given=new Map([...support.keys()].map(i=>[i,clues[i]]));
+  function proof(){if([...given.keys()].some(i=>!support.get(i).some(zs=>zs.every(z=>given.has(z)))))return false;const known=tenMineDeduce(near,given);return known&&ids.every(i=>known[i]===(mines.has(i)?2:1));}
+  if(!proof())return null;
+  // Try removing redundant clues while retaining every zero certificate
+  // and the complete initial-only deduction proof.
+  const goal=fourRand(minFixed,maxFixed);
+  for(const id of shuffled([...given.keys()])){if(given.size<=goal)break;given.delete(id);if(!proof())given.set(id,clues[id]);}
+  if(given.size>maxFixed||given.size<minFixed||given.size===safe.length||!proof())return null;
+  // Versioned fixed clues 20..24 distinguish new boards from legacy 10..18.
+  return fourPuzzle('mine_field',s,size,[w,h,...ids.map(i=>mines.has(i)?9:given.has(i)?20+clues[i]:clues[i])]);
  }
- for(let attempt=0;attempt<100;attempt++){
-  const count=fourRand(Math.max(2,Math.floor(size*.12)),Math.max(3,Math.floor(size*.32)));
+ for(let attempt=0;attempt<200;attempt++){
+  const count=fourRand(Math.max(2,Math.floor(size*.10)),Math.max(3,Math.floor(size*.25)));
   const result=tryLayout(new Set(shuffled(ids).slice(0,count)));if(result)return result;
  }
- // Sparse fallback, still uses the same exact clue count and deduction checks.
- for(const count of [Math.max(1,Math.floor(size*.08)),1]){
-  for(let attempt=0;attempt<30;attempt++){const result=tryLayout(new Set(shuffled(ids).slice(0,count)));if(result)return result;}
+ for(const count of [Math.max(2,Math.floor(size*.06)),1]){
+  for(let attempt=0;attempt<100;attempt++){const result=tryLayout(new Set(shuffled(ids).slice(0,count)));if(result)return result;}
  }
- // A corner mine has a guaranteed solution with a zero clue and its neighbors.
  const fallback=tryLayout(new Set([0]));if(fallback)return fallback;
- throw new Error('Mayın tarlası üretilemedi');
+ throw new Error('Dört yönlü mayın tarlası üretilemedi');
 }
 function tenMineStatus(p,g){if(!Array.isArray(g)||g.length!==p.target||g.some(v=>v!==null&&v!==1&&v!==2))return null;const cells=p.numbers.slice(3);let wrong=0,left=0;for(let i=0;i<cells.length;i++){if(cells[i]===9&&g[i]===1)wrong++;if(cells[i]<9&&g[i]!==1)left++;if(cells[i]>=10&&g[i]!==null)return null;}if(wrong>3)return null;return {terminal:wrong===3||left===0,won:left===0&&wrong<3};}
 function tenStars(s=0){const k=[12,14,16,18,20,22,25][tenBand(s)];let path;
