@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v53-game-session-fix";
+const SERVER_BUILD_ID = "shared-game-flow-v54-paired-range-cross-drag";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -9822,7 +9822,7 @@ function newStripWin(n,g){if(g.length!==3)return false;const [s,w,h]=n,v=n.slice
 function newCrossConfig(s){return s===0?[4,6,15]:[[3,6,10],[4,6,15],[5,10,30],[6,13,40],[7,16,50],[8,22,60],[10,30,100]][fourBand(s)];}
 function newCrossSums(g,n){return [...Array.from({length:n},(_,r)=>g.slice(r*n,(r+1)*n).reduce((a,b)=>a+b,0)),...Array.from({length:n},(_,c)=>Array.from({length:n},(_,r)=>g[r*n+c]).reduce((a,b)=>a+b,0))];}
 function newCrossValid(g,n,max,sums){if(g.length!==n*n||g.some(v=>!Number.isInteger(v)||v<1||v>max))return false;for(let i=0;i<n;i++){if(new Set(g.slice(i*n,(i+1)*n)).size!==n||new Set(Array.from({length:n},(_,r)=>g[r*n+i])).size!==n)return false;}return newCrossSums(g,n).every((v,i)=>v===sums[i]);}
-function newCrossLayout(s=0){const [n,k,max]=newCrossConfig(s);for(let tries=0;tries<3000;tries++){const g=[];let valid=true;for(let i=0;i<n*n;i++){const x=i%n,y=Math.floor(i/n),used=new Set([...g.slice(y*n,i),...Array.from({length:y},(_,r)=>g[r*n+x])]),options=Array.from({length:max},(_,j)=>j+1).filter(v=>!used.has(v));if(!options.length){valid=false;break;}g.push(options[fourRand(0,options.length-1)]);}if(!valid)continue;const sums=newCrossSums(g,n);if(new Set(sums).size!==2*n)continue;const fixed=new Set(shuffled(Array.from({length:n*n},(_,i)=>i)).slice(0,k));return {p:fourPuzzle('cross_sum',s,n*n-k,[n,...sums,...g.map((v,i)=>fixed.has(i)?v:0)]),solution:g.filter((_,i)=>!fixed.has(i))};}throw new Error('Çapraz toplam üretilemedi');}
+function newCrossLayout(s=0){const [n,k,max]=newCrossConfig(s);for(let tries=0;tries<3000;tries++){const g=[];let valid=true;for(let i=0;i<n*n;i++){const x=i%n,y=Math.floor(i/n),used=new Set([...g.slice(y*n,i),...Array.from({length:y},(_,r)=>g[r*n+x])]),options=Array.from({length:max},(_,j)=>j+1).filter(v=>!used.has(v));if(!options.length){valid=false;break;}g.push(options[fourRand(0,options.length-1)]);}if(!valid)continue;const sums=newCrossSums(g,n);if(new Set(sums).size!==2*n)continue;const fixed=new Set(shuffled(Array.from({length:n*n},(_,i)=>i)).slice(0,k));return {p:fourPuzzle('cross_sum',s,n*n-k,[n,...sums,...g.map((v,i)=>fixed.has(i)?v:0),...shuffled(g.filter((_,i)=>!fixed.has(i)))]),solution:g.filter((_,i)=>!fixed.has(i))};}throw new Error('Çapraz toplam üretilemedi');}
 function newCross(s=0){return newCrossLayout(s).p;}
 // Aynı seed + işlem indeksi hem Android hem sunucuda aynı ifadeyi üretir.
 function rangeRng(seed){let v=((seed%2147483646)+2147483646)%2147483646+1;return m=>{v=v*48271%2147483647;return v%m;};}
@@ -9830,11 +9830,17 @@ function rangeConfig(n,i){const b=n[0]===0?-1:Math.min(6,Math.floor(i/50));const
 function rangeFlags(n,block){const length=n[0]===0?30:50,flags=Array.from({length},(_,i)=>i<length/2),r=rangeRng(n[1]+block*104729+71237);for(let i=length-1;i>0;i--){const j=r(i+1);[flags[i],flags[j]]=[flags[j],flags[i]];}return flags;}
 function rangeResult(a,b,op){return op===0?a+b:op===1?a-b:op===2?(a===1||b===1?null:a*b):b!==0&&a%b===0?a/b:null;}
 function rangeItem(n,i){const [min,max,lo,hi]=rangeConfig(n,i),length=n[0]===0?30:50,inside=rangeFlags(n,Math.floor(i/length))[i%length],q=rangeRng(n[1]+i*130363+9719);for(let j=0;j<256;j++){const a=min+q(max-min+1),b=min+q(max-min+1),op=q(4),value=rangeResult(a,b,op);if(value!==null&&(value>=lo&&value<=hi)===inside)return {a,b,op,inside,lo,hi};}for(let op=0;op<4;op++)for(let a=min;a<=max;a++)for(let b=min;b<=max;b++){const value=rangeResult(a,b,op);if(value!==null&&(value>=lo&&value<=hi)===inside)return {a,b,op,inside,lo,hi};}throw new Error('Aralık üretilemedi');}
-function rangePuzzle(s=0){return fourPuzzle('target_range',s,s===0?30:0,[fourRand(1,1000000)]);}
+// V2: iki işlem aynı anda; 30 tur = 60 ifade. Eski seed biçimi kayıtlar için korunur.
+function rangePaired(n){return n.length===3&&n[2]===2;}
+function rangeCorrectSide(n,i){const q=rangeRng(n[1]+i*130363+83173);q(2147483647);q(2147483647);return q(2)+1;}
+function rangePairItem(n,i,side){const [min,max,lo,hi]=rangeConfig(n,i*2),inside=side===rangeCorrectSide(n,i),q=rangeRng(n[1]+i*260729+side*65537+9719);for(let j=0;j<256;j++){const a=min+q(max-min+1),b=min+q(max-min+1),op=q(4),v=rangeResult(a,b,op);if(v!==null&&(v>=lo&&v<=hi)===inside)return {a,b,op,inside,lo,hi};}for(let op=0;op<4;op++)for(let a=min;a<=max;a++)for(let b=min;b<=max;b++){const v=rangeResult(a,b,op);if(v!==null&&(v>=lo&&v<=hi)===inside)return {a,b,op,inside,lo,hi};}throw new Error('Aralık çifti üretilemedi');}
+function rangePuzzle(s=0){return fourPuzzle('target_range',s,s===0?60:0,[fourRand(1,1000000),2]);}
+// İki bit/karar: 0=süre doldu, 1=sol, 2=sağ; 3 geçersiz.
+function rangePairStatus(p,g){if(!Array.isArray(g)||!g.length||!g.every(Number.isSafeInteger))return null;const count=g[0],limit=p.target===0?1000000:p.target/2;if(count<0||count>limit||g.length!==1+Math.ceil(count/15)||g.slice(1).some(v=>v<0||v>=1073741824)||count%15&&g[g.length-1]>=2**(2*(count%15)))return null;let mistakes=0,hits=0;for(let i=0;i<count;i++){const choice=(g[1+Math.floor(i/15)]>>>(2*(i%15)))&3;if(choice===3)return null;if(choice===rangeCorrectSide(p.numbers,i))hits++;else mistakes++;if(mistakes>=3&&i+1!==count)return null;}return {count,mistakes,correct:hits,hits,terminal:mistakes===3||p.target>0&&count===limit,won:mistakes<3&&p.target>0&&count===limit};}
 // 30 karar / tamsayı: uzun sonsuz koşularda kayıt ve cevap boyutu küçük kalır.
-function rangeStatus(p,g){if(!Array.isArray(g)||!g.length||!g.every(Number.isSafeInteger))return null;const count=g[0],limit=p.target===0?1000000:p.target;if(count<0||count>limit||g.length!==1+Math.ceil(count/30)||g.slice(1).some(v=>v<0||v>=1073741824)||count%30&&g[g.length-1]>=2**(count%30))return null;let mistakes=0,correct=0,hits=0,flags=[];const length=p.numbers[0]===0?30:50;for(let i=0;i<count;i++){if(i%length===0)flags=rangeFlags(p.numbers,Math.floor(i/length));const tap=((g[1+Math.floor(i/30)]>>>(i%30))&1)===1,inside=flags[i%length];if(tap===inside){correct++;if(tap)hits++;}else mistakes++;if(mistakes>=3&&i+1!==count)return null;}return {count,mistakes,correct,hits,terminal:mistakes===3||p.target>0&&count===p.target,won:mistakes<3&&p.target>0&&count===p.target};}
-function rangeMinimumMs(g){let taps=0;for(let i=1;i<g.length;i++){let v=g[i];while(v){v&=v-1;taps++;}}return (g[0]-taps)*7000;}
-function newFourValidate(p,a){const g=a?.grid,n=p.numbers;if(p.gameKey==='target_range')return rangeStatus(p,g)?.terminal===true;if(!Array.isArray(g)||g.length!==p.target||!g.every(Number.isSafeInteger))return false;switch(p.gameKey){case 'nearest_square':return n.slice(1).every((v,i)=>g[i]===newNearest(v));case 'strip_slide':return newStripWin(n,g);case 'cross_sum':{const size=n[1],fixed=n.slice(2+2*size);let j=0;return newCrossValid(fixed.map(v=>v||g[j++]),size,newCrossConfig(n[0])[2],n.slice(2,2+2*size));}default:return false;}}
+function rangeStatus(p,g){if(rangePaired(p.numbers))return rangePairStatus(p,g);if(!Array.isArray(g)||!g.length||!g.every(Number.isSafeInteger))return null;const count=g[0],limit=p.target===0?1000000:p.target;if(count<0||count>limit||g.length!==1+Math.ceil(count/30)||g.slice(1).some(v=>v<0||v>=1073741824)||count%30&&g[g.length-1]>=2**(count%30))return null;let mistakes=0,correct=0,hits=0,flags=[];const length=p.numbers[0]===0?30:50;for(let i=0;i<count;i++){if(i%length===0)flags=rangeFlags(p.numbers,Math.floor(i/length));const tap=((g[1+Math.floor(i/30)]>>>(i%30))&1)===1,inside=flags[i%length];if(tap===inside){correct++;if(tap)hits++;}else mistakes++;if(mistakes>=3&&i+1!==count)return null;}return {count,mistakes,correct,hits,terminal:mistakes===3||p.target>0&&count===p.target,won:mistakes<3&&p.target>0&&count===p.target};}
+function rangeMinimumMs(p,g){if(rangePaired(p.numbers)){let misses=0;for(let i=0;i<g[0];i++)if(((g[1+Math.floor(i/15)]>>>(2*(i%15)))&3)===0)misses++;return misses*7000;}let taps=0;for(let i=1;i<g.length;i++){let v=g[i];while(v){v&=v-1;taps++;}}return (g[0]-taps)*7000;}
+function newFourValidate(p,a){const g=a?.grid,n=p.numbers;if(p.gameKey==='target_range')return rangeStatus(p,g)?.terminal===true;if(!Array.isArray(g)||g.length!==p.target||!g.every(Number.isSafeInteger))return false;switch(p.gameKey){case 'nearest_square':return n.slice(1).every((v,i)=>g[i]===newNearest(v));case 'strip_slide':return newStripWin(n,g);case 'cross_sum':{const size=n[1],end=2+2*size+size*size,fixed=n.slice(2+2*size,end),pool=n.slice(end);if(pool.length){const sorted=g.slice().sort((a,b)=>a-b);if(pool.length!==g.length||pool.slice().sort((a,b)=>a-b).some((v,i)=>v!==sorted[i]))return false;}let j=0;return newCrossValid(fixed.map(v=>v||g[j++]),size,newCrossConfig(n[0])[2],n.slice(2,2+2*size));}default:return false;}}
 function rangeWrongPlan(raw,stage=null,difficulty='Standard'){const p=normalizeTwoPlayerFinishProfile(raw),score=stage===null?p.generalScore:tournamentBotSyntheticScoreForStage(stage),first=stage===null&&p.botGameCount<5;const chance=first?5000:score<1000?4000:score<10000?3000:score<100000?2500:score<1000000?1500:1000;const config=gameDefinition('target_range'),range=first?config.botFirstFiveTimingSeconds:score<1000?config.botUnder1000TimingSeconds:botScoreTimingRangeSeconds(config,score),time=secureBotFinishMsFromSecondRange(range,config.roundDurationMs-1),roll=secureRandomInt(0,10000);if(roll<chance)return {finishMs:time,leaveMs:null,forcedLoss:true,forcedLossReason:'bot_three_mistakes'};if(stage===null&&roll<chance+560)return {finishMs:null,leaveMs:secureRandomInt(0,120)*1000};return {finishMs:time,leaveMs:null};}
 
 const GAME_HANDLERS = Object.freeze({
@@ -11976,7 +11982,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
     }
     if(gameKey==="target_range") {
       digitAttackEvaluation=rangeStatus(challenge.puzzle,req.body?.answer?.grid);
-      if(!digitAttackEvaluation || botGameplayElapsedMs(challenge.result?.plan||{},elapsedServerMs)+1800<rangeMinimumMs(req.body.answer.grid)) {
+      if(!digitAttackEvaluation || botGameplayElapsedMs(challenge.result?.plan||{},elapsedServerMs)+1800<rangeMinimumMs(challenge.puzzle,req.body.answer.grid)) {
         const error=new Error("İşlemler henüz tamamlanmadı.");error.statusCode=422;throw error;
       }
     }
@@ -16736,7 +16742,7 @@ io.on("connection", (socket) => {
       if(baseGameKey==="prime_balloons"&&!primeHitsAvailable(room.puzzle,payload.answer?.grid,elapsedMs)){
         socket.emit("match_error",{code:"INVALID_SOLUTION",message:"Henüz oluşmamış balon seçimi."});return;
       }
-      if(baseGameKey==="target_range" && elapsedMs+1800<rangeMinimumMs(payload.answer.grid)){
+      if(baseGameKey==="target_range" && elapsedMs+1800<rangeMinimumMs(room.puzzle,payload.answer.grid)){
         socket.emit("match_error",{code:"INVALID_SOLUTION",message:"İşlemler henüz tamamlanmadı."});return;
       }
       let winningAnswer = checkpointState
