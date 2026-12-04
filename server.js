@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v51-seven-games";
+const SERVER_BUILD_ID = "shared-game-flow-v52-four-new-games";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -975,6 +975,7 @@ async function grantInfiniteMilestoneDiamondsInTransaction(client, playerId, gam
 }
 
 function digitAttackReachedWave(challenge, evaluation) {
+  if (challenge?.puzzle?.gameKey === "target_range") return Math.max(0, Number(evaluation?.hits || 0));
   if (challenge?.puzzle?.gameKey === "number_route") return Math.max(0, Number(evaluation?.correct || 0));
   const rawReached = Math.max(0, Number(evaluation?.reachedWave ??
     (Number(evaluation?.correct || 0) + Number(evaluation?.mistakes || 0))));
@@ -2029,6 +2030,10 @@ const GAME_DEFINITIONS = Object.freeze({
   mine_field: Object.freeze({key:"mine_field",displayName:"SAYI MAYIN TARLASI",roundDurationMs:600000,hundredStageDurationMs:600000,botFirstFiveTimingSeconds:[480, 600],botUnder1000TimingSeconds:[150, 400],botScoreTimingSeconds:Object.freeze({thousand:[100, 360],tenThousand:[80, 300],hundredThousand:[40, 240],million:[20, 190]}),infiniteDifficultyForStage:()=>"Standard"}),
   star_constellation: Object.freeze({key:"star_constellation",displayName:"TAKIM YILDIZLARI",roundDurationMs:300000,hundredStageDurationMs:300000,botFirstFiveTimingSeconds:[240, 300],botUnder1000TimingSeconds:[120, 200],botScoreTimingSeconds:Object.freeze({thousand:[80, 160],tenThousand:[60, 130],hundredThousand:[30, 110],million:[10, 70]}),infiniteDifficultyForStage:()=>"Standard"}),
   solution_bottles: Object.freeze({key:"solution_bottles",displayName:"ÇÖZELTİ DENGESİ",roundDurationMs:300000,hundredStageDurationMs:300000,botFirstFiveTimingSeconds:[240, 300],botUnder1000TimingSeconds:[200, 300],botScoreTimingSeconds:Object.freeze({thousand:[100, 200],tenThousand:[50, 150],hundredThousand:[20, 90],million:[5, 60]}),infiniteDifficultyForStage:()=>"Standard"}),
+  nearest_square: Object.freeze({key:"nearest_square",displayName:"EN YAKIN KARE",roundDurationMs:300000,hundredStageDurationMs:300000,botFirstFiveTimingSeconds:[240, 300],botUnder1000TimingSeconds:[240, 300],botScoreTimingSeconds:Object.freeze({thousand:[120, 220],tenThousand:[60, 180],hundredThousand:[24, 100],million:[8, 50]}),infiniteDifficultyForStage:()=>"Standard"}),
+  strip_slide: Object.freeze({key:"strip_slide",displayName:"ŞERİT KAYDIRMA",roundDurationMs:300000,hundredStageDurationMs:300000,botFirstFiveTimingSeconds:[240, 300],botUnder1000TimingSeconds:[200, 300],botScoreTimingSeconds:Object.freeze({thousand:[100, 200],tenThousand:[70, 150],hundredThousand:[40, 90],million:[4, 60]}),infiniteDifficultyForStage:()=>"Standard"}),
+  target_range: Object.freeze({key:"target_range",displayName:"HEDEF ARALIK",roundDurationMs:300000,hundredStageDurationMs:300000,botFirstFiveTimingSeconds:[210, 210],botUnder1000TimingSeconds:[200, 210],botScoreTimingSeconds:Object.freeze({thousand:[130, 190],tenThousand:[100, 160],hundredThousand:[80, 130],million:[30, 80]}),infiniteDifficultyForStage:()=>"Standard"}),
+  cross_sum: Object.freeze({key:"cross_sum",displayName:"ÇAPRAZ TOPLAM",roundDurationMs:600000,hundredStageDurationMs:600000,botFirstFiveTimingSeconds:[500, 600],botUnder1000TimingSeconds:[450, 600],botScoreTimingSeconds:Object.freeze({thousand:[200, 450],tenThousand:[120, 300],hundredThousand:[60, 180],million:[25, 120]}),infiniteDifficultyForStage:()=>"Standard"}),
   compass_turn: Object.freeze({key:"compass_turn",displayName:"PUSULA YÖNÜ",roundDurationMs:300000,hundredStageDurationMs:300000,botFirstFiveTimingSeconds:[240, 300],botUnder1000TimingSeconds:[200, 300],botScoreTimingSeconds:Object.freeze({thousand:[120, 200],tenThousand:[60, 150],hundredThousand:[16, 100],million:[6, 60]}),infiniteDifficultyForStage:()=>"Standard"}),
   zero_rows: Object.freeze({key:"zero_rows",displayName:"SIFIR TOPLAM",roundDurationMs:300000,hundredStageDurationMs:300000,botFirstFiveTimingSeconds:[240, 300],botUnder1000TimingSeconds:[200, 300],botScoreTimingSeconds:Object.freeze({thousand:[100, 200],tenThousand:[60, 140],hundredThousand:[24, 110],million:[8, 80]}),infiniteDifficultyForStage:()=>"Standard"}),
   barter_chain: Object.freeze({key:"barter_chain",displayName:"TAKAS ZİNCİRİ",roundDurationMs:300000,hundredStageDurationMs:300000,botFirstFiveTimingSeconds:[240, 300],botUnder1000TimingSeconds:[200, 300],botScoreTimingSeconds:Object.freeze({thousand:[100, 200],tenThousand:[60, 120],hundredThousand:[20, 100],million:[6, 60]}),infiniteDifficultyForStage:()=>"Standard"}),
@@ -4787,6 +4792,7 @@ function tournamentBotSyntheticScoreForStage(stageValue) {
 
 function createTournamentBotPlan(gameKey, stageValue) {
   if(normalizeBaseGameKey(gameKey)==="mine_field")return mineWrongPlan({},stageValue);
+  if(normalizeBaseGameKey(gameKey)==="target_range")return rangeWrongPlan({},stageValue);
   if(normalizeBaseGameKey(gameKey)==="compass_turn")return compassWrongPlan({},stageValue);
   if(normalizeBaseGameKey(gameKey)==="shape_logic")return shapeWrongPlan({},stageValue);
   const config = gameDefinition(gameKey);
@@ -5084,7 +5090,7 @@ function isRealtimeScoreBasedGameKey(gameKey) {
 
 function isUntimedSingleRunGameKey(gameKey) {
   const base = normalizeBaseGameKey(gameKey);
-  return base === "merge_5120" || base === "digit_hunt" || base === "digit_attack" || base === "number_route";
+  return base === "merge_5120" || base === "digit_hunt" || base === "digit_attack" || base === "number_route" || base === "target_range";
 }
 
 function isFirstFinishRaceGameKey(gameKey) {
@@ -5128,6 +5134,7 @@ function createGameAwareBotPlan(gameKey, difficulty, finishProfile = {}, botCont
   }
 
   if (baseGameKey === "number_route") return routeBotPlan(finishProfile,botContext);
+  if (baseGameKey === "target_range") return rangeWrongPlan(finishProfile,botContext==="tournament"?1:null,difficulty);
   if (baseGameKey === "compass_turn") return compassWrongPlan(finishProfile,botContext==="tournament"?1:null,difficulty);
   if (baseGameKey === "shape_logic") return shapeWrongPlan(finishProfile,botContext==="tournament"?1:null);
   if (baseGameKey === "mine_field") return mineWrongPlan(finishProfile,botContext==="tournament"?1:null,difficulty);
@@ -9085,7 +9092,7 @@ function validateSetsAnswer(puzzle,answer={}) {
 }
 
 // Dört yeni oyun: aynı oyun motoru, ayrı puzzle/cevap kodlaması.
-function fourGame(key) { return ['coordinate_route','fixed_chain','water_balance','speed_race','shape_logic','number_machine','zero_balance','peak_route','total_profit','password_hunt','prime_balloons','train_load','gear_balance','pipe_flow','circuit_resistance','rectangle_fit','team_ranking','knot_solver','mine_field','star_constellation','clock_math','solution_bottles', 'compass_turn', 'zero_rows', 'barter_chain', 'fuel_route', 'symmetry_sum', 'gem_regions'].includes(key); }
+function fourGame(key) { return ['coordinate_route','fixed_chain','water_balance','speed_race','shape_logic','number_machine','zero_balance','peak_route','total_profit','password_hunt','prime_balloons','train_load','gear_balance','pipe_flow','circuit_resistance','rectangle_fit','team_ranking','knot_solver','mine_field','star_constellation','clock_math','solution_bottles', 'compass_turn', 'zero_rows', 'barter_chain', 'fuel_route', 'symmetry_sum', 'gem_regions','nearest_square','strip_slide','target_range','cross_sum'].includes(key); }
 function fourRand(a,b) { return secureRandomInt(a,b+1); }
 function fourPuzzle(key,stage,target,numbers) { return {gameKey:key,difficulty:'Standard',target,numbers:[stage,...numbers],initialGrid:[],...(stage>0?{infiniteStage:stage}:{})}; }
 function fourBand(s) { return s===0?1:Math.min(6,Math.floor((s-1)/20)); }
@@ -9261,6 +9268,10 @@ function generateInfinitePuzzleForGame(gameKey, difficultyValue, stageValue) {
     case "barter_chain": return sevenBarter(stage);
     case "fuel_route": return sevenFuel(stage);
     case "symmetry_sum": return sevenSym(stage);
+    case "nearest_square": return newSquare(stage);
+    case "strip_slide": return newStrip(stage);
+    case "target_range": return rangePuzzle(stage);
+    case "cross_sum": return newCross(stage);
     case "gem_regions": return sevenGem(stage);
 
     case "shape_logic": return logicPuzzle(stage);
@@ -9753,7 +9764,7 @@ function sevenBottle(s=0){const [count,colors,cap]=sevenBottleConfig(s);for(let 
 }
 function sevenAngles(s){const bases=s>60?[10,15,20,30,45,60,90]:[30,45,60,90];return [...new Set(bases.flatMap(b=>Array.from({length:Math.floor(360/b)},(_,i)=>(i+1)*b)))];}
 function sevenCompassAnswer(n){return ((n[2]+n.slice(3,3+n[1]).reduce((a,b)=>a+b,0))%360+360)%360;}
-function sevenCompass(s=0){const count=sevenCount(s,[4,6,8,10,12,14,16],6),step=s>60?5:15,allowed=sevenAngles(s);const start=fourRand(0,360/step-1)*step;const turns=Array.from({length:count},()=>allowed[fourRand(0,allowed.length-1)]*(fourRand(0,1)?1:-1));if(turns.every(v=>v>0)||turns.every(v=>v<0))turns[turns.length-1]*=-1;const angle=((start+turns.reduce((a,b)=>a+b,0))%360+360)%360;const choices=shuffled([angle,...shuffled(Array.from({length:360/step},(_,i)=>i*step).filter(x=>x!==angle)).slice(0,4)]);return fourPuzzle('compass_turn',s,1,[count,start,...turns,...choices]);}
+function sevenCompass(s=0){const count=sevenCount(s,[4,6,8,10,12,14,16],6),early=s<=80,starts=[30,60,90,120,15,45],start=early?starts[fourRand(0,starts.length-1)]:fourRand(0,71)*5,step=early?(start%30===0?30:15):5,allowed=early?[30,60,90,120,180,15,45,270].filter(v=>v%step===0):sevenAngles(s);const turns=Array.from({length:count},()=>allowed[fourRand(0,allowed.length-1)]*(fourRand(0,1)?1:-1));if(turns.every(v=>v>0)||turns.every(v=>v<0))turns[turns.length-1]*=-1;const angle=((start+turns.reduce((a,b)=>a+b,0))%360+360)%360;const choices=shuffled([angle,...shuffled(Array.from({length:360/step},(_,i)=>i*step).filter(x=>x!==angle)).slice(0,4)]);return fourPuzzle('compass_turn',s,1,[count,start,...turns,...choices]);}
 function sevenZeroConfig(s){return [sevenCount(s,[4,6,8,10,12,14,16],6),sevenCount(s,[1,1,2,3,4,5,6],1)];}
 function sevenZero(s=0){const [cols,fixedCount]=sevenZeroConfig(s),fixed=[],pool=[];for(let row=0;row<3;row++){
  // Her satırda karşıt çiftler, ardından değerleri koruyan rastgele dengeleme.
@@ -9798,7 +9809,38 @@ function sevenValidate(p,a){const g=a?.grid,n=p.numbers;if(!Array.isArray(g)||g.
 }}
 function compassWrongPlan(raw,stage=null,difficulty='Standard'){const p=normalizeTwoPlayerFinishProfile(raw),score=stage===null?p.generalScore:tournamentBotSyntheticScoreForStage(stage),first=stage===null&&p.botGameCount<5;const chance=first?5000:score<1000?4000:score<10000?3000:score<100000?2000:score<1000000?1500:600;const config=gameDefinition('compass_turn'),range=first?config.botFirstFiveTimingSeconds:botScoreTimingRangeSeconds(config,score),time=secureBotFinishMsFromSecondRange(range,config.roundDurationMs-1),roll=secureRandomInt(0,10000);if(roll<chance)return {finishMs:time,leaveMs:null,forcedLoss:true,forcedLossReason:'bot_wrong_answer'};if(stage===null&&roll<chance+560)return {finishMs:null,leaveMs:secureRandomInt(0,120)*1000};if(stage===null&&roll<chance+560+(difficulty==='Hard'?2530:1070))return {finishMs:null,leaveMs:null};return {finishMs:time,leaveMs:null};}
 
+// Dört yeni oyun: kare, şerit, aralık ve çapraz toplam.
+function newSquareConfig(s){return s===0?[8,7,110]:[[4,7,110],[6,7,110],[8,7,110],[10,10,235],[12,17,390],[14,20,690],[16,26,1000]][fourBand(s)];}
+function newNearest(v){const a=Math.floor(Math.sqrt(v));return v-a*a<(a+1)*(a+1)-v?a:a+1;}
+function newSquare(s=0){const [count,lo,hi]=newSquareConfig(s),values=shuffled(Array.from({length:hi-lo+1},(_,i)=>i+lo).filter(v=>!Number.isInteger(Math.sqrt(v)))).slice(0,count);return fourPuzzle('nearest_square',s,count,values);}
+function newStripConfig(s){return s===0?[4,4]:[[3,3],[4,4],[5,5],[6,6],[6,7],[7,7],[8,8]][fourBand(s)];}
+function newStripLines(w,h){const out=[];for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;if(x+2<w)out.push([i,i+1,i+2]);if(y+2<h)out.push([i,i+w,i+2*w]);}return out;}
+function newStrip(s=0){const [w,h]=newStripConfig(s);return fourPuzzle('strip_slide',s,3,[w,h,...Array.from({length:w*h},()=>fourRand(1,12))]);}
+function newStripWin(n,g){if(g.length!==3)return false;const [s,w,h]=n,v=n.slice(3),lines=newStripLines(w,h),sum=a=>a.reduce((t,i)=>t+v[i],0),sorted=g.slice().sort((a,b)=>a-b);return lines.some(a=>a.every((v,i)=>v===sorted[i])&&sum(a)===Math.max(...lines.map(sum)));}
+function newCrossConfig(s){return s===0?[4,6,15]:[[3,6,10],[4,6,15],[5,10,30],[6,13,40],[7,16,50],[8,22,60],[10,30,100]][fourBand(s)];}
+function newCrossSums(g,n){return [...Array.from({length:n},(_,r)=>g.slice(r*n,(r+1)*n).reduce((a,b)=>a+b,0)),...Array.from({length:n},(_,c)=>Array.from({length:n},(_,r)=>g[r*n+c]).reduce((a,b)=>a+b,0))];}
+function newCrossValid(g,n,max,sums){if(g.length!==n*n||g.some(v=>!Number.isInteger(v)||v<1||v>max))return false;for(let i=0;i<n;i++){if(new Set(g.slice(i*n,(i+1)*n)).size!==n||new Set(Array.from({length:n},(_,r)=>g[r*n+i])).size!==n)return false;}return newCrossSums(g,n).every((v,i)=>v===sums[i]);}
+function newCrossLayout(s=0){const [n,k,max]=newCrossConfig(s);for(let tries=0;tries<3000;tries++){const g=[];let valid=true;for(let i=0;i<n*n;i++){const x=i%n,y=Math.floor(i/n),used=new Set([...g.slice(y*n,i),...Array.from({length:y},(_,r)=>g[r*n+x])]),options=Array.from({length:max},(_,j)=>j+1).filter(v=>!used.has(v));if(!options.length){valid=false;break;}g.push(options[fourRand(0,options.length-1)]);}if(!valid)continue;const sums=newCrossSums(g,n);if(new Set(sums).size!==2*n)continue;const fixed=new Set(shuffled(Array.from({length:n*n},(_,i)=>i)).slice(0,k));return {p:fourPuzzle('cross_sum',s,n*n-k,[n,...sums,...g.map((v,i)=>fixed.has(i)?v:0)]),solution:g.filter((_,i)=>!fixed.has(i))};}throw new Error('Çapraz toplam üretilemedi');}
+function newCross(s=0){return newCrossLayout(s).p;}
+// Aynı seed + işlem indeksi hem Android hem sunucuda aynı ifadeyi üretir.
+function rangeRng(seed){let v=((seed%2147483646)+2147483646)%2147483646+1;return m=>{v=v*48271%2147483647;return v%m;};}
+function rangeConfig(n,i){const b=n[0]===0?-1:Math.min(6,Math.floor(i/50));const rng=rangeRng(n[1]+(b+2)*65537);if(b===0)return [0,10,5,10];if(b===1){const lo=20+10*rng(2);return [0,20,lo,lo+10];}const specs=b===-1?[1,50,20,100,2]:[[0,10,5,10,1],[0,20,20,40,1],[1,50,20,60,2],[1,80,30,110,2],[1,100,50,120,3],[1,120,70,140,3],[1,150,90,200,4]][b];const [min,max,lo,hi,width]=specs,d=10*(1+rng(width)),l=lo+10*rng((hi-lo-d)/10+1);return [min,max,l,l+d];}
+function rangeFlags(n,block){const length=n[0]===0?30:50,flags=Array.from({length},(_,i)=>i<length/2),r=rangeRng(n[1]+block*104729+71237);for(let i=length-1;i>0;i--){const j=r(i+1);[flags[i],flags[j]]=[flags[j],flags[i]];}return flags;}
+function rangeResult(a,b,op){return op===0?a+b:op===1?a-b:op===2?(a===1||b===1?null:a*b):b!==0&&a%b===0?a/b:null;}
+function rangeItem(n,i){const [min,max,lo,hi]=rangeConfig(n,i),length=n[0]===0?30:50,inside=rangeFlags(n,Math.floor(i/length))[i%length],q=rangeRng(n[1]+i*130363+9719);for(let j=0;j<256;j++){const a=min+q(max-min+1),b=min+q(max-min+1),op=q(4),value=rangeResult(a,b,op);if(value!==null&&(value>=lo&&value<=hi)===inside)return {a,b,op,inside,lo,hi};}for(let op=0;op<4;op++)for(let a=min;a<=max;a++)for(let b=min;b<=max;b++){const value=rangeResult(a,b,op);if(value!==null&&(value>=lo&&value<=hi)===inside)return {a,b,op,inside,lo,hi};}throw new Error('Aralık üretilemedi');}
+function rangePuzzle(s=0){return fourPuzzle('target_range',s,s===0?30:0,[fourRand(1,1000000)]);}
+// 30 karar / tamsayı: uzun sonsuz koşularda kayıt ve cevap boyutu küçük kalır.
+function rangeStatus(p,g){if(!Array.isArray(g)||!g.length||!g.every(Number.isSafeInteger))return null;const count=g[0],limit=p.target===0?1000000:p.target;if(count<0||count>limit||g.length!==1+Math.ceil(count/30)||g.slice(1).some(v=>v<0||v>=1073741824)||count%30&&g[g.length-1]>=2**(count%30))return null;let mistakes=0,correct=0,hits=0,flags=[];const length=p.numbers[0]===0?30:50;for(let i=0;i<count;i++){if(i%length===0)flags=rangeFlags(p.numbers,Math.floor(i/length));const tap=((g[1+Math.floor(i/30)]>>>(i%30))&1)===1,inside=flags[i%length];if(tap===inside){correct++;if(tap)hits++;}else mistakes++;if(mistakes>=3&&i+1!==count)return null;}return {count,mistakes,correct,hits,terminal:mistakes===3||p.target>0&&count===p.target,won:mistakes<3&&p.target>0&&count===p.target};}
+function rangeMinimumMs(g){let taps=0;for(let i=1;i<g.length;i++){let v=g[i];while(v){v&=v-1;taps++;}}return (g[0]-taps)*7000;}
+function newFourValidate(p,a){const g=a?.grid,n=p.numbers;if(p.gameKey==='target_range')return rangeStatus(p,g)?.terminal===true;if(!Array.isArray(g)||g.length!==p.target||!g.every(Number.isSafeInteger))return false;switch(p.gameKey){case 'nearest_square':return n.slice(1).every((v,i)=>g[i]===newNearest(v));case 'strip_slide':return newStripWin(n,g);case 'cross_sum':{const size=n[1],fixed=n.slice(2+2*size);let j=0;return newCrossValid(fixed.map(v=>v||g[j++]),size,newCrossConfig(n[0])[2],n.slice(2,2+2*size));}default:return false;}}
+function rangeWrongPlan(raw,stage=null,difficulty='Standard'){const p=normalizeTwoPlayerFinishProfile(raw),score=stage===null?p.generalScore:tournamentBotSyntheticScoreForStage(stage),first=stage===null&&p.botGameCount<5;const chance=first?5000:score<1000?4000:score<10000?3000:score<100000?2500:score<1000000?1500:1000;const config=gameDefinition('target_range'),range=first?config.botFirstFiveTimingSeconds:score<1000?config.botUnder1000TimingSeconds:botScoreTimingRangeSeconds(config,score),time=secureBotFinishMsFromSecondRange(range,config.roundDurationMs-1),roll=secureRandomInt(0,10000);if(roll<chance)return {finishMs:time,leaveMs:null,forcedLoss:true,forcedLossReason:'bot_three_mistakes'};if(stage===null&&roll<chance+560)return {finishMs:null,leaveMs:secureRandomInt(0,120)*1000};return {finishMs:time,leaveMs:null};}
+
 const GAME_HANDLERS = Object.freeze({
+  nearest_square: Object.freeze({key:"nearest_square",createPuzzle:()=>newSquare(),validateAnswer:newFourValidate}),
+  strip_slide: Object.freeze({key:"strip_slide",createPuzzle:()=>newStrip(),validateAnswer:newFourValidate}),
+  target_range: Object.freeze({key:"target_range",createPuzzle:()=>rangePuzzle(),validateAnswer:newFourValidate,isWinningAnswer:(p,a)=>rangeStatus(p,a?.grid)?.won===true}),
+  cross_sum: Object.freeze({key:"cross_sum",createPuzzle:()=>newCross(),validateAnswer:newFourValidate}),
+
   solution_bottles: Object.freeze({key:"solution_bottles",createPuzzle:()=>sevenBottle(),validateAnswer:sevenValidate}),
   compass_turn: Object.freeze({key:"compass_turn",createPuzzle:()=>sevenCompass(),validateAnswer:sevenValidate,isWinningAnswer:(p,a)=>sevenValidate(p,a)&&p.numbers[3+p.numbers[1]+a.grid[0]]===sevenCompassAnswer(p.numbers)}),
   zero_rows: Object.freeze({key:"zero_rows",createPuzzle:()=>sevenZero(),validateAnswer:sevenValidate}),
@@ -11521,7 +11563,7 @@ app.post("/game/challenges/start", requireAuth, challengeMutationRateLimit, requ
   const requestedStage = Number.isSafeInteger(requestedStageRaw)
     ? Math.max(1, Math.min(2_000_000_000, requestedStageRaw))
     : 1;
-  const stageJumpBlocked = gameKey === "merge_5120" || gameKey === "digit_hunt" || gameKey === "digit_attack" || gameKey === "number_route";
+  const stageJumpBlocked = gameKey === "merge_5120" || gameKey === "digit_hunt" || gameKey === "digit_attack" || gameKey === "number_route" || gameKey === "target_range";
   if (forceStage && stageJumpBlocked) {
     res.status(400).json({ ok: false, message: "Bu oyunda aşamaya git testi kullanılamaz." });
     return;
@@ -11830,7 +11872,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
     }
     const mergeInfiniteSingleRun = challenge.mode === "infinite" && gameKey === "merge_5120";
     const digitHuntInfiniteSingleRun = challenge.mode === "infinite" && gameKey === "digit_hunt";
-    const digitAttackInfiniteSingleRun = challenge.mode === "infinite" && ["digit_attack","number_route"].includes(gameKey);
+    const digitAttackInfiniteSingleRun = challenge.mode === "infinite" && ["digit_attack","number_route","target_range"].includes(gameKey);
     const infiniteStageJumpTest = challenge.mode === "infinite" && challenge.result?.testStageJump === true;
     let replayedMergeState = null;
     let replayedDigitHuntState = null;
@@ -11913,6 +11955,12 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
     if(gameKey==="prime_balloons"&&!primeHitsAvailable(challenge.puzzle,req.body?.answer?.grid,botGameplayElapsedMs(challenge.result?.plan||{},elapsedServerMs))){
       const error=new Error("Henüz oluşmamış balon seçimi.");error.statusCode=422;throw error;
     }
+    if(gameKey==="target_range") {
+      digitAttackEvaluation=rangeStatus(challenge.puzzle,req.body?.answer?.grid);
+      if(!digitAttackEvaluation || botGameplayElapsedMs(challenge.result?.plan||{},elapsedServerMs)+1800<rangeMinimumMs(req.body.answer.grid)) {
+        const error=new Error("İşlemler henüz tamamlanmadı.");error.statusCode=422;throw error;
+      }
+    }
     let answerWon;
     if (replayedMergeState) {
       answerWon = (challenge.mode === "two_player_bot" || challenge.mode === "tournament_bot")
@@ -11936,7 +11984,7 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
     if (digitHuntInfiniteSingleRun) answerWon = true;
     const wrongAnswerReason = gameKey === "shortest_path"
       ? "wrong_route"
-      : ["digit_attack","number_route","prime_balloons","mine_field"].includes(gameKey) ? "three_mistakes" : "wrong_answer";
+      : ["digit_attack","number_route","prime_balloons","mine_field","target_range"].includes(gameKey) ? "three_mistakes" : "wrong_answer";
 
     let won = null;
     let outcomeReason = null;
@@ -14231,8 +14279,8 @@ function scheduleRealtimeRound(room, prepareMs = 3_000) {
   const botParticipant = roomParticipants(room).find((participant) => participant.isBot);
   room.activeBotPlan = null;
   if (botParticipant) {
-    const botPlan = ["shape_logic","mine_field","compass_turn"].includes(normalizeBaseGameKey(room.gameKey)) && String(room.gameKey || "").endsWith("_tournament")
-      ? (normalizeBaseGameKey(room.gameKey)==="mine_field"?mineWrongPlan:normalizeBaseGameKey(room.gameKey)==="compass_turn"?compassWrongPlan:shapeWrongPlan)({},roomParticipants(room).find(p=>!p.isBot)?.tournamentStage || 1)
+    const botPlan = ["shape_logic","mine_field","compass_turn","target_range"].includes(normalizeBaseGameKey(room.gameKey)) && String(room.gameKey || "").endsWith("_tournament")
+      ? (normalizeBaseGameKey(room.gameKey)==="mine_field"?mineWrongPlan:normalizeBaseGameKey(room.gameKey)==="compass_turn"?compassWrongPlan:normalizeBaseGameKey(room.gameKey)==="target_range"?rangeWrongPlan:shapeWrongPlan)({},roomParticipants(room).find(p=>!p.isBot)?.tournamentStage || 1)
       : createGameAwareBotPlan(
           room.gameKey,
           room.difficulty,
@@ -14240,7 +14288,7 @@ function scheduleRealtimeRound(room, prepareMs = 3_000) {
           String(room.gameKey || "").endsWith("_tournament") ? "tournament" : "two_player"
         );
     room.activeBotPlan = botPlan;
-    if(["number_route","shape_logic","mine_field","compass_turn"].includes(normalizeBaseGameKey(room.gameKey)) && botPlan.finishMs==null && botPlan.leaveMs==null)return;
+    if(["number_route","shape_logic","mine_field","compass_turn","target_range"].includes(normalizeBaseGameKey(room.gameKey)) && botPlan.finishMs==null && botPlan.leaveMs==null)return;
     const botLeaveMs = botPlanTimeMs(botPlan.leaveMs);
     const botElapsedMs = botLeaveMs !== null
       ? Math.min(botLeaveMs, Math.max(1, roundLimitMs - 1))
@@ -15595,7 +15643,7 @@ io.on("connection", (socket) => {
         table.puzzles,
         identity.twoPlayerFinishProfile
       );
-      if (isFirstFinishRaceGameKey(table.gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race", "shape_logic", "number_machine", "zero_balance", "peak_route", "total_profit", "password_hunt", "prime_balloons", "train_load", "gear_balance", "pipe_flow", "circuit_resistance", "rectangle_fit", "team_ranking", "knot_solver", "mine_field", "star_constellation", "clock_math", "solution_bottles", "compass_turn", "zero_rows", "barter_chain", "fuel_route", "symmetry_sum", "gem_regions"].includes(normalizeBaseGameKey(table.gameKey))) {
+      if (isFirstFinishRaceGameKey(table.gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race", "shape_logic", "number_machine", "zero_balance", "peak_route", "total_profit", "password_hunt", "prime_balloons", "train_load", "gear_balance", "pipe_flow", "circuit_resistance", "rectangle_fit", "team_ranking", "knot_solver", "mine_field", "star_constellation", "clock_math", "solution_bottles", "compass_turn", "zero_rows", "barter_chain", "fuel_route", "symmetry_sum", "gem_regions","nearest_square","strip_slide","target_range","cross_sum"].includes(normalizeBaseGameKey(table.gameKey))) {
         try {
           await incrementAdaptiveBotTimingGame(identity.player.id, table.gameKey);
         } catch (error) {
@@ -15723,7 +15771,7 @@ io.on("connection", (socket) => {
           listingId: botTable.listingId,
         };
         room.lobbyBotReservationConsumed = false;
-        if (isFirstFinishRaceGameKey(gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race", "shape_logic", "number_machine", "zero_balance", "peak_route", "total_profit", "password_hunt", "prime_balloons", "train_load", "gear_balance", "pipe_flow", "circuit_resistance", "rectangle_fit", "team_ranking", "knot_solver", "mine_field", "star_constellation", "clock_math", "solution_bottles", "compass_turn", "zero_rows", "barter_chain", "fuel_route", "symmetry_sum", "gem_regions"].includes(normalizeBaseGameKey(gameKey))) {
+        if (isFirstFinishRaceGameKey(gameKey) || ["animal_value", "operation_match", "sets", "number_route", "coordinate_route", "water_balance", "speed_race", "shape_logic", "number_machine", "zero_balance", "peak_route", "total_profit", "password_hunt", "prime_balloons", "train_load", "gear_balance", "pipe_flow", "circuit_resistance", "rectangle_fit", "team_ranking", "knot_solver", "mine_field", "star_constellation", "clock_math", "solution_bottles", "compass_turn", "zero_rows", "barter_chain", "fuel_route", "symmetry_sum", "gem_regions","nearest_square","strip_slide","target_range","cross_sum"].includes(normalizeBaseGameKey(gameKey))) {
           try {
             await incrementAdaptiveBotTimingGame(player.id, gameKey);
           } catch (error) {
@@ -16544,6 +16592,12 @@ io.on("connection", (socket) => {
         const count=numberSlots[0];const evaluated=count===0?{correct:0,mistakes:0}:routeEvaluate(room.puzzle,{choices:numberSlots.slice(6,6+count)});if(!evaluated||evaluated.correct!==numberSlots[1]||evaluated.mistakes!==numberSlots[2])return;
         const prev=participant.resumeCheckpoint?.board?.numberSlots;if(prev && (prev[0]>count || prev[0]===count&&prev[4]>numberSlots[4]))return;
       }
+      if(gameKey==="target_range"){
+        const evaluated=numberSlots.length===1&&numberSlots[0]===null?{count:0}:rangeStatus(room.puzzle,numberSlots);
+        if(!evaluated || operatorSlots.length!==0)return;
+        const prior=participant.resumeCheckpoint?.board?.numberSlots;
+        if(prior && Number(prior[0]||0)>evaluated.count)return;
+      }
       participant.resumeCheckpoint = checkpoint;
       if (participant.awaySince || participant.backgrounded === true) {
         scheduleDigitAttackAwayFlow(room, participant.playerId);
@@ -16662,6 +16716,9 @@ io.on("connection", (socket) => {
       if(baseGameKey==="prime_balloons"&&!primeHitsAvailable(room.puzzle,payload.answer?.grid,elapsedMs)){
         socket.emit("match_error",{code:"INVALID_SOLUTION",message:"Henüz oluşmamış balon seçimi."});return;
       }
+      if(baseGameKey==="target_range" && elapsedMs+1800<rangeMinimumMs(payload.answer.grid)){
+        socket.emit("match_error",{code:"INVALID_SOLUTION",message:"İşlemler henüz tamamlanmadı."});return;
+      }
       let winningAnswer = checkpointState
         ? (baseGameKey === "merge_5120"
             ? merge5120StateReached729(checkpointState)
@@ -16678,7 +16735,7 @@ io.on("connection", (socket) => {
           participant,
           elapsedMs,
           normalizeBaseGameKey(room.gameKey) === "shortest_path" ? "wrong_route" :
-            ["digit_attack","number_route","prime_balloons","mine_field"].includes(normalizeBaseGameKey(room.gameKey)) ? "three_mistakes" : "wrong_answer"
+            ["digit_attack","number_route","prime_balloons","mine_field","target_range"].includes(normalizeBaseGameKey(room.gameKey)) ? "three_mistakes" : "wrong_answer"
         );
       }
     }
