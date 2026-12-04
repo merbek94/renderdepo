@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v52-four-new-games";
+const SERVER_BUILD_ID = "shared-game-flow-v53-game-session-fix";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -2341,7 +2341,7 @@ function normalizeBaseGameKey(value) {
   const cleaned = (raw || "target_number").toLowerCase().slice(0, 96);
   const withoutStage = cleaned.replace(/_stage_\d+$/, "");
   const base = withoutStage.replace(/_(?:tournament|hundred)$/, "");
-  if (!GAME_DEFINITIONS[base]) throw unsupportedGameError(raw || base);
+  if (!Object.prototype.hasOwnProperty.call(GAME_DEFINITIONS, base)) throw unsupportedGameError(raw || base);
   return base;
 }
 
@@ -2359,7 +2359,8 @@ function gameModeKey(value, mode) {
 // HTTP tarafında gameKey taşıyan bütün oyun isteklerini handler'a girmeden önce doğrula.
 // Böylece yeni Android oyunu Render'a eklenmeyi unutursa yanlışlıkla Hedef Sayıyı Bul verisine yazılmaz.
 app.use((req, res, next) => {
-  if (!String(req.path || "").startsWith("/game")) return next();
+  const path = String(req.path || "").toLowerCase().replace(/\/+$/, "");
+  if (!path.startsWith("/game") && path !== "/player/state") return next();
   const candidates = [req.body?.gameKey, req.query?.gameKey];
   for (const candidate of candidates) {
     if (candidate === undefined || candidate === null || String(candidate).trim() === "") continue;
@@ -2370,6 +2371,7 @@ app.use((req, res, next) => {
         ok: false,
         code: error.publicCode || "UNSUPPORTED_GAME",
         message: error.message || "Desteklenmeyen oyun.",
+        serverBuildId: SERVER_BUILD_ID,
       });
       return;
     }
@@ -10018,6 +10020,18 @@ const GAME_HANDLERS = Object.freeze({
   }),
 });
 
+// Yeni oyun eklendiğinde eksik handler veya anahtar sessizce yayına çıkmasın.
+for (const [key, definition] of Object.entries(GAME_DEFINITIONS)) {
+  if (definition.key !== key || !Object.prototype.hasOwnProperty.call(GAME_HANDLERS, key) ||
+      GAME_HANDLERS[key].key !== key || typeof GAME_HANDLERS[key].createPuzzle !== "function" ||
+      typeof GAME_HANDLERS[key].validateAnswer !== "function") {
+    throw new Error(`Oyun katalog/handler uyumsuzluğu: ${key}`);
+  }
+}
+for (const key of Object.keys(GAME_HANDLERS)) {
+  if (!Object.prototype.hasOwnProperty.call(GAME_DEFINITIONS, key)) throw new Error(`Tanımsız oyun handler: ${key}`);
+}
+
 function gameHandler(value) {
   const base = normalizeBaseGameKey(value);
   const handler = GAME_HANDLERS[base];
@@ -10906,14 +10920,15 @@ app.post("/game-session/acquire", requireAuth, gameplayAcquireRateLimit, async (
     });
     return;
   }
-  const gameKey = safeText(req.body.gameKey, "unknown_game", 64) || "unknown_game";
+  const gameKey = normalizeBaseGameKey(req.body?.gameKey);
   const protocolVersion = Math.max(4, Math.min(100, Number(req.body.protocolVersion || 4) || 4));
   const sessionId = crypto.randomUUID
     ? crypto.randomUUID()
     : crypto.randomBytes(24).toString("hex");
 
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await client.query("BEGIN");
 
     // Hibrit kural:
@@ -10972,6 +10987,9 @@ app.post("/game-session/acquire", requireAuth, gameplayAcquireRateLimit, async (
       return;
     }
 
+    // Yeni eklenen oyunların oyuncuya özel ilerleme satırı ilk girişte hazır olsun.
+    // ON CONFLICT DO NOTHING eski puanları ve istatistikleri olduğu gibi korur.
+    await ensurePlayerGameProgress(client, req.auth.sub, gameKey);
     await client.query("COMMIT");
     const activeSession = sessionResult.rows[0];
     // Yalnız aynı cihazda daha eski bir socket varsa newest-wins nedeniyle kapatılır.
@@ -10981,6 +10999,7 @@ app.post("/game-session/acquire", requireAuth, gameplayAcquireRateLimit, async (
       ok: true,
       sessionId: activeSession.session_id,
       gameKey: activeSession.game_key,
+      serverBuildId: SERVER_BUILD_ID,
       createdAtMillis: new Date(activeSession.created_at).getTime(),
       expiresAtMillis: new Date(activeSession.expires_at).getTime(),
       protocolVersion: Number(activeSession.protocol_version || 4),
@@ -10988,11 +11007,11 @@ app.post("/game-session/acquire", requireAuth, gameplayAcquireRateLimit, async (
       crossDeviceActiveGameLock: true,
     });
   } catch (error) {
-    await client.query("ROLLBACK");
-    console.error("game-session acquire error:", error);
-    res.status(500).json({ ok: false, code: "GAME_SESSION_ERROR", message: "Oyun cihaz oturumu başlatılamadı." });
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    console.error("game-session acquire error:", { gameKey, message: error.message, code: error.code });
+    res.status(500).json({ ok: false, code: "GAME_SESSION_ERROR", message: "Oyun cihaz oturumu başlatılamadı.", serverBuildId: SERVER_BUILD_ID });
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
@@ -11021,8 +11040,8 @@ app.post("/game-session/release", requireAuth, async (req, res) => {
 app.get("/player/state", requireAuth, async (req, res) => {
   if (!requireDatabase(res)) return;
   const playerId = req.auth.sub;
-  const gameKey = normalizeBaseGameKey(req.query.gameKey);
   try {
+    const gameKey = normalizeBaseGameKey(req.query.gameKey);
     const initialState = await readAuthoritativePlayerStateReadMostly(playerId, gameKey);
     const shouldSettleAbandonedHundred = initialState?.hundred?.active === true;
     let state = initialState;
@@ -15155,7 +15174,8 @@ app.get("/", (req, res) => {
 
 app.get("/health", (req, res) => {
   // Render liveness kontrolü PostgreSQL'e sorgu göndermesin.
-  res.json({ ok: true, service: "target-number-matchmaking" });
+  res.json({ ok: true, service: "target-number-matchmaking", buildId: SERVER_BUILD_ID,
+    gameCount: Object.keys(GAME_DEFINITIONS).length, supportedGames: Object.keys(GAME_DEFINITIONS) });
 });
 
 app.get("/ready", async (req, res) => {
