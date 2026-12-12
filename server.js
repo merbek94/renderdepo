@@ -18,7 +18,7 @@ function safeScoreNumber(value, fallback = 0) {
   return Math.max(0, Math.min(MAX_SAFE_SCORE, Math.floor(candidate)));
 }
 
-const SERVER_BUILD_ID = "shared-game-flow-v59-fifteen-new-games";
+const SERVER_BUILD_ID = "shared-game-flow-v60-arcade-save-fix";
 console.log(`SERVER_BUILD_ID=${SERVER_BUILD_ID}`);
 
 // Render reverse proxy arkasında gerçek istemci IP'sini req.ip üzerinden alabilmek için tek proxy hop'una güven.
@@ -11965,6 +11965,14 @@ app.post("/game/challenges/start", requireAuth, challengeMutationRateLimit, requ
     await client.query("BEGIN");
     await ensurePlayerGameProgress(client, req.auth.sub, gameKey);
 
+    if(gameKey==="merge_1024" && !freshInfiniteRun && !forceStage) {
+      const existing=await client.query(`SELECT * FROM secure_game_challenges WHERE player_id=$1 AND game_key=$2 AND mode='infinite' AND completed_at IS NULL AND expires_at>NOW() ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,[req.auth.sub,gameKey]);
+      const row=existing.rows[0];
+      const grid=row?.progress_state?.grid;
+      if(row && Array.isArray(grid) && g100MergeReplay(row.puzzle,grid)?.terminal===false){
+        await client.query("COMMIT");res.json({ok:true,gameKey,challengeId:row.challenge_id,mode,stage:1,puzzle:row.puzzle,expiresAtMillis:new Date(row.expires_at).getTime(),restoredGrid:grid});return;
+      }
+    }
     if (!forceStage && (freshInfiniteRun || gameKey === "merge_5120")) {
       // Normal yeni sonsuz koşuda ilerleme 1. aşamaya döner. Aşamaya Git ise yalnız test
       // challenge'ı üretir; oyuncunun gerçek sonsuz ilerlemesini/rekoresini değiştirmez.
@@ -12088,7 +12096,7 @@ app.post("/game/challenges/progress", requireAuth, challengeMutationRateLimit, r
 
     const challenge = result.rows[0];
     const gameKey = normalizeBaseGameKey(challenge.game_key || challenge.puzzle?.gameKey);
-    if (gameKey !== "merge_5120" && gameKey !== "digit_hunt" && gameKey !== "number_route") {
+    if (gameKey !== "merge_5120" && gameKey !== "digit_hunt" && gameKey !== "number_route" && gameKey !== "merge_1024") {
       const error = new Error("Bu checkpoint endpoint'i yalnız 729 ve Rakam Avı modlarını destekler.");
       error.statusCode = 400;
       throw error;
@@ -12099,6 +12107,20 @@ app.post("/game/challenges/progress", requireAuth, challengeMutationRateLimit, r
       throw error;
     }
 
+    if(gameKey==="merge_1024") {
+      const grid=req.body.grid;
+      const replay=g100MergeReplay(challenge.puzzle,grid);
+      if(challenge.mode!=="infinite" || challenge.puzzle.target!==0 || !replay || replay.terminal) {const e=new Error("Geçersiz veya tamamlanmış 1024 kaydı.");e.statusCode=422;throw e;}
+      const previous=challenge.progress_state?.grid;
+      if(Array.isArray(previous) && (grid.length<previous.length || previous.some((v,i)=>grid[i]!==v))) {const e=new Error("1024 kaydı daha güncel bir hamle geçmişi içeriyor.");e.statusCode=409;throw e;}
+      await ensurePlayerGameProgress(client,req.auth.sub,gameKey);
+      const prior=await client.query("SELECT infinite_score FROM player_game_progress WHERE player_id=$1 AND game_key=$2 FOR UPDATE",[req.auth.sub,gameKey]);
+      const old=Number(prior.rows[0]?.infinite_score||0);
+      if(replay.max>old){await grantInfiniteMilestoneDiamondsInTransaction(client,req.auth.sub,gameKey,old,replay.max);await applyGameInfiniteHighScoreInTransaction(client,req.auth.sub,gameKey,replay.max);}
+      await client.query("UPDATE secure_game_challenges SET progress_state=$2::jsonb WHERE challenge_id=$1",[challengeId,JSON.stringify({grid,moveCount:grid.length,max:replay.max})]);
+      await client.query("UPDATE player_game_progress SET infinite_run_score=$3,infinite_next_stage=1,updated_at=NOW() WHERE player_id=$1 AND game_key=$2",[req.auth.sub,gameKey,replay.max]);
+      await client.query("COMMIT");res.json({ok:true,moveCount:grid.length,infiniteScore:Math.max(old,replay.max)});return;
+    }
     if(gameKey==="number_route") {
       if(challenge.mode!=="infinite" || !routeEncoding(challenge.puzzle) || challenge.puzzle.target!==0 || moves.some(x=>!Number.isInteger(x)||x<0||x>1)) {const e=new Error("Geçersiz rota checkpoint'i.");e.statusCode=422;throw e;}
       let count=Number(challenge.progress_state?.moveCount||0), correct=Number(challenge.progress_state?.correct||0), mistakes=Number(challenge.progress_state?.mistakes||0);
@@ -12344,6 +12366,10 @@ app.post("/game/challenges/complete", requireAuth, challengeMutationRateLimit, r
       const error=new Error("Henüz oluşmamış balon seçimi.");error.statusCode=422;throw error;
     }
     if(["snake_math","frog_math","merge_1024"].includes(gameKey)) digitAttackEvaluation=gameKey==="merge_1024"?g100MergeReplay(challenge.puzzle,req.body?.answer?.grid):g100ArcStatus(challenge.puzzle,req.body?.answer?.grid);
+    if(gameKey==="merge_1024" && Array.isArray(challenge.progress_state?.grid)) {
+      const saved=challenge.progress_state.grid, grid=req.body?.answer?.grid;
+      if(!Array.isArray(grid)||grid.length<saved.length||saved.some((v,i)=>v!==grid[i])) {const e=new Error("1024 hamle geçmişi kayıtla uyuşmuyor.");e.statusCode=409;throw e;}
+    }
     if(gameKey==="factor_blocks") digitAttackEvaluation=f15BlockReplay(challenge.puzzle,req.body?.answer?.grid);
     if(gameKey==="target_range") {
       digitAttackEvaluation=rangeStatus(challenge.puzzle,req.body?.answer?.grid);
